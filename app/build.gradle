@@ -9,8 +9,23 @@ android {
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
         versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
     }
+    signingConfigs {
+        release {
+            def ks = file("release.jks")
+            if (ks.exists()) {
+                storeFile ks
+                storePassword System.getenv("KEYSTORE_PASS")
+                keyAlias "mnbg"
+                keyPassword System.getenv("KEYSTORE_PASS")
+            }
+        }
+    }
     buildTypes {
-        release { minifyEnabled false; signingConfig signingConfigs.debug }
+        release {
+            minifyEnabled false
+            // স্থায়ী চাবি থাকলে সেটা দিয়ে সাইন, না থাকলে debug
+            signingConfig file("release.jks").exists() ? signingConfigs.release : signingConfigs.debug
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

@@ -23,8 +23,19 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > app/release.jks; echo "Using permanent key"; else echo "No key secret, using debug key"; fi
+
       - name: Build APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: gradle :app:assembleRelease --no-daemon
+
+      - name: Show signing certificate
+        run: keytool -printcert -jarfile app/build/outputs/apk/release/app-release.apk | grep -E "Owner|SHA256:" | head -3
 
       - name: Rename APK
         run: |
