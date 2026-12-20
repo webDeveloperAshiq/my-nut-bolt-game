@@ -66,12 +66,12 @@ jobs:
             adb install -r out/My-Nut-Bolt-Game.apk
             adb logcat -c
             adb shell am start -n com.ashiqur.mynutbolt/.MainActivity
-            sleep 12
+            sleep 15
             adb exec-out screencap -p > shots/1-start.png
-            adb shell input tap 135 1160
+            adb shell input tap 342 766
             sleep 1
             adb exec-out screencap -p > shots/2-tap1.png
-            adb shell input tap 674 1160
+            adb shell input tap 342 1598
             sleep 2
             adb exec-out screencap -p > shots/3-tap2.png
             adb shell pidof com.ashiqur.mynutbolt > shots/pid.txt || echo "APP NOT RUNNING" > shots/pid.txt
