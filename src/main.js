@@ -172,7 +172,9 @@ function makeNutGeo() {
 }
 const NUT_GEO = makeNutGeo();
 const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }));
-const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, emissive: c, emissiveIntensity: 0.4 }));
+const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }));
+const baseCol = PALETTE.map(c => new THREE.Color(c)), lightCol = PALETTE.map(c => new THREE.Color(c).offsetHSL(0, 0.06, 0.11));
+function tintNut(c, t) { glowMats[c].color.copy(baseCol[c]).lerp(lightCol[c], t); }
 const haloTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -208,6 +210,8 @@ const CAP_GEO = new THREE.SphereGeometry(0.42, 28, 14, 0, Math.PI * 2, 0, Math.P
 const rodMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f8, roughness: 0.22, metalness: 0.35 });
 const threadMat = new THREE.MeshStandardMaterial({ color: 0xd9dee4, roughness: 0.3, metalness: 0.4 });
 const baseMat = new THREE.MeshPhysicalMaterial({ color: 0xb9d3ef, roughness: 0.3, clearcoat: 0.6 });
+const BASE_C = new THREE.Color(0xb9d3ef), BASE_HI = new THREE.Color(0xeef6ff);
+const baseHiMat = new THREE.MeshPhysicalMaterial({ color: 0xb9d3ef, roughness: 0.3, clearcoat: 0.6 });
 const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.3 });
 
 const boltGroups = [];   // প্রতিটি বোল্টের 3D গ্রুপ
@@ -398,7 +402,7 @@ function autoHint() { if (G.level <= 2 && !G.won && !G.anims.length && G.sel < 0
 /* ---------- প্রতি ফ্রেমে 3D অবস্থান ঠিক করা ---------- */
 function update3D(now, dt) {
   const animByNut = new Map(G.anims.map(a => [a.nut, a]));
-  const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+  const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
   const H_ = G.anims.length ? null : G.hint;
   const srcGlow = G.sel >= 0 ? G.sel : (H_ ? H_.s : -1);
   for (let i = 0; i < G.bolts.length; i++) {
@@ -413,19 +417,13 @@ function update3D(now, dt) {
       cap.visible = true; cap.position.set(0, slotY(b.length) + (1 - ck) * 1.2 - 0.02, 0);
       const gk = clamp((now - ct) / 300, 0, 1); glow.intensity = (2.2 + Math.sin(now * .004) * .6) * gk;
     } else { cap.visible = false; glow.intensity = 0; }
-    // লক্ষ্য বোল্টে আলোর রিং ও আভা
-    const ring = g.userData.ring, halo = g.userData.halo;
-    const isTarget = !G.anims.length && !G.won && ((H_ && H_.t === i && G.sel < 0) || (G.sel >= 0 && G.sel !== i && canMove(G.sel, i)));
-    const strong = (H_ && H_.t === i) || (G.sel >= 0 && H_ && H_.t === i);
-    if (isTarget) {
-      ring.visible = true; ring.material.opacity = (strong ? 0.55 : 0.35) + pulse * 0.45; ring.scale.setScalar(1 + pulse * 0.06);
-      halo.visible = true; halo.position.set(0, slotY(b.length) + NUT_H * 0.5, 0.3);
-      halo.material.opacity = (strong ? 0.35 : 0.18) + pulse * 0.35; halo.scale.setScalar(2.6 + pulse * 0.5);
-    } else if (i === srcGlow && b.length && !G.anims.length && !G.won) {
-      ring.visible = false; halo.visible = true;
-      const ty = i === G.sel ? LIFT_Y * easeOut(G.selT) + slotY(b.length - 1) * (1 - easeOut(G.selT)) : slotY(b.length - 1) + 0.25 + pulse * 0.12;
-      halo.position.set(0, ty + NUT_H * 0.5, 0.3); halo.material.opacity = 0.25 + pulse * 0.3; halo.scale.setScalar(3 + pulse * 0.6);
-    } else { ring.visible = false; halo.visible = false; }
+    // লক্ষ্য বোল্ট (শুধু সাহায্য চাইলে): উপরের নাট বা খালি বেস হালকা-গাঢ় হবে
+    g.userData.ring.visible = false; g.userData.halo.visible = false;
+    const isTarget = !G.anims.length && !G.won && H_ && H_.t === i;
+    g.userData.targetTop = isTarget && b.length ? b.length - 1 : -1;
+    const baseMesh = g.children[0];
+    if (isTarget && !b.length) { if (baseMesh.material === baseMat) baseMesh.material = baseHiMat; baseHiMat.color.copy(BASE_C).lerp(BASE_HI, pulse); }
+    else if (baseMesh.material !== baseMat) baseMesh.material = baseMat;
     for (let k = 0; k < b.length; k++) {
       const n = b[k]; const m = nutMesh(n);
       const an = animByNut.get(n);
@@ -437,15 +435,15 @@ function update3D(now, dt) {
       }
       const isTop = k === b.length - 1;
       let y = p.y + slotY(k), rot = 0, sc = 1;
-      const lit = isTop && i === srcGlow && !G.anims.length && !G.won && !n.hidden;
+      const lit = isTop && !G.anims.length && !G.won && !n.hidden && (i === srcGlow || g.userData.targetTop === k);
       if (i === G.sel && isTop) {
         const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.06 * u; rot = -u * Math.PI * 1.2;
         sc = 1 + Math.sin(Math.min(1, G.selT) * Math.PI) * 0.14 + 0.05 * u;   // তোলার সময় পপ
       } else if (lit) {
-        y += 0.18 + pulse * 0.14; sc = 1.05 + pulse * 0.07;                   // সাহায্য: লাফিয়ে জ্বলবে
+        sc = 1 + pulse * 0.08;                                                 // সাহায্য: একটু বড়-ছোট হবে
       }
       m.position.set(p.x + sx, y, 0); m.rotation.set(0, rot, 0);
-      if (lit) { m.material = glowMats[n.c]; glowMats[n.c].emissiveIntensity = 0.12 + pulse * 0.3; }
+      if (lit) { m.material = glowMats[n.c]; tintNut(n.c, i === G.sel ? 0.3 : pulse); }
       else if (!n.hidden) m.material = nutMats[n.c];
       if (n.rev > 0) { n.rev = Math.max(0, n.rev - .03 * dt); sc *= 1 + Math.sin(n.rev * Math.PI) * 0.12; }
       m.scale.setScalar(sc);
