@@ -85,6 +85,15 @@ jobs:
           name: emulator-test-results
           path: shots/
 
+      - name: Save screenshots to test-results branch
+        if: always()
+        run: |
+          cd shots
+          git init -q -b test-results
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "emulator test ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" test-results
+
   release:
     needs: emulator-test
     runs-on: ubuntu-latest
