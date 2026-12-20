@@ -1,6 +1,7 @@
 /* My Nut Bolt Game — আসল 3D নাট-বোল্ট সাজানোর খেলা (অ্যাড ছাড়া) */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import SFX_DATA from './sfx-data.js';
 
 const CAP = 4;
 const PALETTE = ['#d92128', '#2449d8', '#1f9a3c', '#f2b320', '#7a3dcc', '#f26418', '#e9468e', '#8d96a2', '#1aa8d8', '#ece9e1'];
@@ -27,23 +28,32 @@ const store = {
 };
 
 /* ---------- শব্দ ---------- */
-let AC = null, soundOn = store.get('bp_sound', true);
-function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (AC && AC.state === 'suspended') AC.resume(); return AC; }
-function tone(f, dur, type = 'triangle', vol = .18, f2 = null, delay = 0) {
-  if (!soundOn) return; const a = audio(); if (!a) return;
-  const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+let AC = null, soundOn = store.get('bp_sound', true); const BUF = {};
+function audio() {
+  if (!AC) {
+    try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+    for (const [k, b64] of Object.entries(SFX_DATA)) {
+      const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      AC.decodeAudioData(u8.buffer, d => { BUF[k] = d; }, () => { });
+    }
+  }
+  if (AC.state === 'suspended') AC.resume();
+  return AC;
+}
+function play(name, vol = 1, rate = 1, delay = 0) {
+  if (!soundOn) return; const a = audio(); if (!a || !BUF[name]) return;
+  const src = a.createBufferSource(), g = a.createGain(); src.buffer = BUF[name]; src.playbackRate.value = rate; g.gain.value = vol;
+  src.connect(g); g.connect(a.destination); src.start(a.currentTime + delay);
 }
 const SFX = {
-  lift() { tone(480, .1, 'triangle', .14, 760); },
-  drop() { tone(620, .08, 'triangle', .12, 400); },
-  land(i) { tone(820 + i * 90, .08, 'sine', .16, 1050 + i * 90); tone(2400, .03, 'square', .025); },
-  bad() { tone(170, .14, 'square', .06, 120); },
-  complete() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, .16, 'sine', .15, null, i * .07)); },
-  win() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .22, 'triangle', .16, null, i * .11)); tone(1568, .5, 'sine', .1, null, .6); },
-  click() { tone(900, .04, 'sine', .1); }
+  lift() { play('lift', 0.9, 0.97 + Math.random() * .06); },
+  drop() { play('screw', 0.7); },
+  screw() { play('screw', 0.8, 0.96 + Math.random() * .08); },
+  land(i) { play('land', 0.9, 1 + i * 0.05); },
+  bad() { play('bad', 0.8); },
+  complete() { play('complete', 0.9); },
+  win() { play('win', 0.9); },
+  click() { play('click', 0.9); }
 };
 
 /* ---------- লেভেল ও সমাধানকারী ---------- */
@@ -132,7 +142,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.3;
+scene.environmentIntensity = 0.42;
 
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
 const TILT = THREE.MathUtils.degToRad(36);
@@ -158,8 +168,8 @@ const LIFT_Y = BASE_H + ROD_H + 0.22;   // তোলা নাট দণ্ড�
 const ROW_H = LIFT_Y + NUT_H + 0.9;
 
 /* রঙ ও উপাদান */
-const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }));
-const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }));
+const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.34, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 }));
+const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.18 }));
 const baseCol = PALETTE.map(c => new THREE.Color(c)), lightCol = PALETTE.map(c => new THREE.Color(c).offsetHSL(0, 0.04, 0.1));
 function tintNut(c, t) { glowMats[c].color.copy(baseCol[c]).lerp(lightCol[c], t); }
 const hiddenMat = new THREE.MeshPhysicalMaterial({ color: HIDDEN_COLOR, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 });
@@ -178,12 +188,21 @@ const ghostBaseMat = new THREE.MeshStandardMaterial({ color: 0x7d89aa, roughness
 
 /* জ্যামিতি: আসল নাটের মতো কোণা সামনে, উপর-নিচের কিনারা ঢালু */
 function makeNutGeo() {
-  const shape = new THREE.Shape(); const rr = R - 0.1;
-  for (let a = 0; a < 6; a++) { const an = Math.PI / 6 + a * Math.PI / 3; const x = rr * Math.cos(an), y = rr * Math.sin(an); a ? shape.lineTo(x, y) : shape.moveTo(x, y); }
+  // গোলগাল কোণার ষড়ভুজ, নরম গোল কিনারা
+  const shape = new THREE.Shape(); const rr = R - 0.14, rc = 0.2; // rc = কোণার গোলত্ব
+  const V = []; for (let a = 0; a < 6; a++) { const an = Math.PI / 6 + a * Math.PI / 3; V.push(new THREE.Vector2(rr * Math.cos(an), rr * Math.sin(an))); }
+  for (let i = 0; i < 6; i++) {
+    const p = V[i], prev = V[(i + 5) % 6], next = V[(i + 1) % 6];
+    const d1 = prev.clone().sub(p).normalize(), d2 = next.clone().sub(p).normalize();
+    const cut = rc / Math.tan(Math.PI / 3);            // ১২০° কোণে বৃত্তচাপ
+    const a1 = p.clone().add(d1.clone().multiplyScalar(cut)), a2 = p.clone().add(d2.clone().multiplyScalar(cut));
+    i ? shape.lineTo(a1.x, a1.y) : shape.moveTo(a1.x, a1.y);
+    shape.quadraticCurveTo(p.x, p.y, a2.x, a2.y);
+  }
   shape.closePath();
   const hole = new THREE.Path(); hole.absarc(0, 0, ROD_R + 0.04, 0, Math.PI * 2, true); shape.holes.push(hole);
-  const bev = 0.12;
-  const g = new THREE.ExtrudeGeometry(shape, { depth: NUT_H - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: 0.1, bevelSegments: 3, curveSegments: 32 });
+  const bev = 0.15;
+  const g = new THREE.ExtrudeGeometry(shape, { depth: NUT_H - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: 0.13, bevelSegments: 8, curveSegments: 10 });
   g.rotateX(-Math.PI / 2); g.translate(0, bev, 0); g.computeVertexNormals();
   return g;
 }
@@ -204,6 +223,13 @@ const ROD_PLAIN_GEO = new THREE.CylinderGeometry(ROD_R, ROD_R, ROD_H, 32); ROD_P
 const BASE_GEO = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(BASE_R - 0.04, 0), new THREE.Vector2(BASE_R, 0.05),
   new THREE.Vector2(BASE_R, BASE_H - 0.06), new THREE.Vector2(BASE_R - 0.05, BASE_H), new THREE.Vector2(0, BASE_H)], 56);
 const CAP_GEO = (() => { const g = new THREE.CylinderGeometry(ROD_R + 0.06, ROD_R + 0.1, 0.16, 32); g.translate(0, 0.08, 0); return g; })();
+const shadowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 10, 64, 64, 64); g.addColorStop(0, 'rgba(0,0,10,.55)'); g.addColorStop(.6, 'rgba(0,0,10,.25)'); g.addColorStop(1, 'rgba(0,0,10,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+})();
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false });
+const SHADOW_GEO = new THREE.PlaneGeometry(BASE_R * 3.1, BASE_R * 3.1); SHADOW_GEO.rotateX(-Math.PI / 2); SHADOW_GEO.translate(0.25, 0, 0.35);
 const GLOW_GEO = new THREE.CylinderGeometry(R * 1.08, R * 1.08, 1, 40, 1, true); GLOW_GEO.translate(0, 0.5, 0);
 
 const qTex = (() => {
@@ -221,6 +247,7 @@ const world = new THREE.Group(); scene.add(world);
 function makeBoltGroup() {
   const g = new THREE.Group();
   const base = new THREE.Mesh(BASE_GEO, baseMat); base.receiveShadow = true; base.castShadow = true; g.add(base);
+  const sh = new THREE.Mesh(SHADOW_GEO, shadowMat); sh.position.y = -0.02; sh.renderOrder = -2; g.add(sh);
   const rodG = new THREE.Group(); rodG.position.y = BASE_H; g.add(rodG);
   const rod = new THREE.Mesh(ROD_GEO, rodMat); rod.castShadow = true; rod.receiveShadow = true; rodG.add(rod);
   const cap = new THREE.Mesh(CAP_GEO, capMat); cap.visible = false; cap.castShadow = true; g.add(cap);
@@ -368,6 +395,7 @@ function stepAnims(now) {
   for (const an of G.anims) {
     if (now < an.t0 || an.landed) continue;
     const st = animState(an, now);
+    if (st.down !== undefined && !an.scr) { an.scr = true; SFX.screw(); }
     if (st.k >= 1) {
       an.landed = true; SFX.land(an.idx);
       const p = boltPos[an.t]; const sp = toScreen(p.x, p.y + slotY(an.toK) + 0.1, 0); sparkle(sp.x, sp.y, R * pxPerUnit);
