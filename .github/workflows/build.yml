@@ -1,0 +1,102 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/My-Nut-Bolt-Game.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: My-Nut-Bolt-Game-apk
+          path: out/My-Nut-Bolt-Game.apk
+
+  emulator-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: My-Nut-Bolt-Game-apk
+          path: out
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            mkdir -p shots
+            adb install -r out/My-Nut-Bolt-Game.apk
+            adb logcat -c
+            adb shell am start -n com.ashiqur.mynutbolt/.MainActivity
+            sleep 12
+            adb exec-out screencap -p > shots/1-start.png
+            adb shell input tap 135 1160
+            sleep 1
+            adb exec-out screencap -p > shots/2-tap1.png
+            adb shell input tap 674 1160
+            sleep 2
+            adb exec-out screencap -p > shots/3-tap2.png
+            adb shell pidof com.ashiqur.mynutbolt > shots/pid.txt || echo "APP NOT RUNNING" > shots/pid.txt
+            adb logcat -d > shots/logcat.txt
+            grep -E "FATAL EXCEPTION|Uncaught|chromium.*Error" shots/logcat.txt > shots/errors.txt || echo "no errors" > shots/errors.txt
+            cat shots/pid.txt shots/errors.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-test-results
+          path: shots/
+
+  release:
+    needs: emulator-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: My-Nut-Bolt-Game-apk
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: My Nut Bolt Game v1.0.${{ github.run_number }}
+          body: "ফোনে ইনস্টল করতে নিচের My-Nut-Bolt-Game.apk ফাইলটা নামান।"
+          files: out/My-Nut-Bolt-Game.apk
+          make_latest: true
