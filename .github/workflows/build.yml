@@ -74,11 +74,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             mkdir -p shots
+            adb shell settings put global anr_show_background 0 || true
+            adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
             adb install -r out/My-Nut-Bolt-Game.apk
             adb logcat -c
             adb shell am start -n com.ashiqur.mynutbolt/.MainActivity
             sleep 15
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+            sleep 1
             adb exec-out screencap -p > shots/0-menu.png
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
             adb shell input tap 540 1460
             sleep 4
             adb exec-out screencap -p > shots/1-start.png
