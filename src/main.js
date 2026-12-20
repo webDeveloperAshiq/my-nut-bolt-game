@@ -172,6 +172,14 @@ function makeNutGeo() {
 }
 const NUT_GEO = makeNutGeo();
 const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }));
+const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, emissive: c, emissiveIntensity: 0.4 }));
+const haloTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,250,210,1)'); g.addColorStop(0.35, 'rgba(255,235,140,.55)'); g.addColorStop(1, 'rgba(255,220,100,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const RING_GEO = new THREE.TorusGeometry(1.22, 0.075, 12, 64); RING_GEO.rotateX(Math.PI / 2);
 const hiddenMat = new THREE.MeshPhysicalMaterial({ color: HIDDEN_COLOR, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
 
 const qTex = (() => {
@@ -214,7 +222,11 @@ function makeBoltGroup() {
   const th = new THREE.Mesh(THREAD_GEO, threadMat); th.castShadow = true; g.add(th);
   const cap = new THREE.Mesh(CAP_GEO, capMat); cap.visible = false; cap.castShadow = true; g.add(cap);
   const glow = new THREE.PointLight(0xffe38a, 0, 4.5); glow.position.set(0, BASE_H + CAP * PITCH * .6, 1.4); g.add(glow);
-  g.userData = { cap, glow };
+  const ring = new THREE.Mesh(RING_GEO, new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.position.y = BASE_H + 0.02; ring.visible = false; g.add(ring);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+  halo.scale.set(3.2, 3.2, 1); halo.visible = false; halo.renderOrder = -1; g.add(halo);
+  g.userData = { cap, glow, ring, halo };
   return g;
 }
 function nutMesh(n) {
@@ -386,6 +398,9 @@ function autoHint() { if (G.level <= 2 && !G.won && !G.anims.length && G.sel < 0
 /* ---------- প্রতি ফ্রেমে 3D অবস্থান ঠিক করা ---------- */
 function update3D(now, dt) {
   const animByNut = new Map(G.anims.map(a => [a.nut, a]));
+  const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+  const H_ = G.anims.length ? null : G.hint;
+  const srcGlow = G.sel >= 0 ? G.sel : (H_ ? H_.s : -1);
   for (let i = 0; i < G.bolts.length; i++) {
     const p = boltPos[i], g = boltGroups[i]; if (!p || !g) continue;
     let sx = 0; const sh = G.shakeT[i]; if (sh && now - sh < 320) sx = Math.sin((now - sh) / 22) * 0.18 * (1 - (now - sh) / 320);
@@ -398,6 +413,19 @@ function update3D(now, dt) {
       cap.visible = true; cap.position.set(0, slotY(b.length) + (1 - ck) * 1.2 - 0.02, 0);
       const gk = clamp((now - ct) / 300, 0, 1); glow.intensity = (2.2 + Math.sin(now * .004) * .6) * gk;
     } else { cap.visible = false; glow.intensity = 0; }
+    // লক্ষ্য বোল্টে আলোর রিং ও আভা
+    const ring = g.userData.ring, halo = g.userData.halo;
+    const isTarget = !G.anims.length && !G.won && ((H_ && H_.t === i && G.sel < 0) || (G.sel >= 0 && G.sel !== i && canMove(G.sel, i)));
+    const strong = (H_ && H_.t === i) || (G.sel >= 0 && H_ && H_.t === i);
+    if (isTarget) {
+      ring.visible = true; ring.material.opacity = (strong ? 0.55 : 0.35) + pulse * 0.45; ring.scale.setScalar(1 + pulse * 0.06);
+      halo.visible = true; halo.position.set(0, slotY(b.length) + NUT_H * 0.5, 0.3);
+      halo.material.opacity = (strong ? 0.35 : 0.18) + pulse * 0.35; halo.scale.setScalar(2.6 + pulse * 0.5);
+    } else if (i === srcGlow && b.length && !G.anims.length && !G.won) {
+      ring.visible = false; halo.visible = true;
+      const ty = i === G.sel ? LIFT_Y * easeOut(G.selT) + slotY(b.length - 1) * (1 - easeOut(G.selT)) : slotY(b.length - 1) + 0.25 + pulse * 0.12;
+      halo.position.set(0, ty + NUT_H * 0.5, 0.3); halo.material.opacity = 0.25 + pulse * 0.3; halo.scale.setScalar(3 + pulse * 0.6);
+    } else { ring.visible = false; halo.visible = false; }
     for (let k = 0; k < b.length; k++) {
       const n = b[k]; const m = nutMesh(n);
       const an = animByNut.get(n);
@@ -408,10 +436,19 @@ function update3D(now, dt) {
         continue;
       }
       const isTop = k === b.length - 1;
-      let y = p.y + slotY(k), rot = 0;
-      if (i === G.sel && isTop) { const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.05 * u; rot = -u * Math.PI * 1.2; }
+      let y = p.y + slotY(k), rot = 0, sc = 1;
+      const lit = isTop && i === srcGlow && !G.anims.length && !G.won && !n.hidden;
+      if (i === G.sel && isTop) {
+        const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.06 * u; rot = -u * Math.PI * 1.2;
+        sc = 1 + Math.sin(Math.min(1, G.selT) * Math.PI) * 0.14 + 0.05 * u;   // তোলার সময় পপ
+      } else if (lit) {
+        y += 0.18 + pulse * 0.14; sc = 1.05 + pulse * 0.07;                   // সাহায্য: লাফিয়ে জ্বলবে
+      }
       m.position.set(p.x + sx, y, 0); m.rotation.set(0, rot, 0);
-      if (n.rev > 0) { n.rev = Math.max(0, n.rev - .03 * dt); m.material = nutMats[n.c]; m.scale.setScalar(1 + Math.sin(n.rev * Math.PI) * 0.12); } else m.scale.setScalar(1);
+      if (lit) { m.material = glowMats[n.c]; glowMats[n.c].emissiveIntensity = 0.12 + pulse * 0.3; }
+      else if (!n.hidden) m.material = nutMats[n.c];
+      if (n.rev > 0) { n.rev = Math.max(0, n.rev - .03 * dt); sc *= 1 + Math.sin(n.rev * Math.PI) * 0.12; }
+      m.scale.setScalar(sc);
     }
   }
 }
@@ -534,22 +571,12 @@ function drawUI(now) {
   }
 }
 function drawHint(now) {
-  if (!G.hint || !boltPos[G.hint.s] || !boltPos[G.hint.t]) return;
-  const { s, t } = G.hint; const k = (now - G.hint.t0) / 1000; const pulse = .5 + .5 * Math.sin(k * 6);
-  for (const i of [s, t]) {
-    const b = boltScreen(i); ctx.strokeStyle = `rgba(255,230,80,${.5 + pulse * .5})`; ctx.lineWidth = 4;
-    roundRect(b.x - b.halfW * .85, b.top, b.halfW * 1.7, b.bottom - b.top + 10, 18); ctx.stroke();
-  }
-  const A = boltScreen(s), B = boltScreen(t);
-  const a = { x: A.x, y: A.top + 8 }, bb = { x: B.x, y: B.top + 8 };
-  const mx = (a.x + bb.x) / 2, my = Math.min(a.y, bb.y) - 40;
-  ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 5; ctx.setLineDash([10, 9]); ctx.lineDashOffset = -k * 40;
-  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, bb.x, bb.y - 8); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#ffe14d'; ctx.beginPath(); ctx.moveTo(bb.x, bb.y + 6); ctx.lineTo(bb.x - 11, bb.y - 12); ctx.lineTo(bb.x + 11, bb.y - 12); ctx.closePath(); ctx.fill();
-  if (G.hint.auto) {
-    const target = (k % 2) < 1 ? A : B; const yy = target.mid + Math.sin(k * 8) * 6;
-    ctx.font = '44px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('👆', target.x + 12, yy + 30);
-  }
+  if (!G.hint || !G.hint.auto || G.anims.length || !boltPos[G.hint.s] || !boltPos[G.hint.t]) return;
+  const k = (now - G.hint.t0) / 1000;
+  const A = boltScreen(G.hint.s), B = boltScreen(G.hint.t);
+  const target = G.sel === G.hint.s ? B : ((k % 2.4) < 1.2 ? A : B);
+  const yy = target.mid + Math.sin(k * 7) * 7;
+  ctx.font = '46px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👆', target.x + 14, yy + 34);
 }
 function drawWin(now) {
   const a = clamp((now - G.winT) / 350, 0, 1); if (a <= 0) return;
