@@ -57,10 +57,16 @@ const SFX = {
 };
 
 /* ---------- লেভেল ও সমাধানকারী ---------- */
-function levelConfig(L) {
-  let colors;
-  if (L === 1) colors = 2; else if (L <= 3) colors = 3; else colors = Math.min(10, 3 + Math.floor((L - 2) / 4));
-  return { colors, empty: 2, mask: L >= 12 && L % 5 === 0 };
+function levelConfig(L, hard) {
+  if (!hard) {
+    let colors;
+    if (L === 1) colors = 2; else if (L <= 3) colors = 3; else colors = Math.min(10, 3 + Math.floor((L - 2) / 4));
+    return { colors, empty: 2, mask: L >= 12 && L % 5 === 0, hard: false };
+  }
+  // বড় খেলোয়াড়: দ্রুত রঙ বাড়ে, মাঝে মাঝে একটা খালি বোল্ট কম, প্রতি ৩ লেভেলে রহস্য
+  const colors = Math.min(10, 4 + Math.floor((L - 1) / 2));
+  const empty = (L >= 10 && L % 3 === 1) ? 1 : 2;
+  return { colors, empty, mask: L >= 6 && L % 3 === 0, hard: true };
 }
 function isComplete(b) { return b.length === CAP && b.every(n => n.c === b[0].c); }
 function isSolvedArr(s) { return s.every(b => b.length === 0 || (b.length === CAP && b.every(c => c === b[0]))); }
@@ -98,28 +104,43 @@ function solve(start, limit = 120000) {
   }
   return dfs(s) ? path : null;
 }
-function generateLevel(L) {
-  const cfg = levelConfig(L); const rnd = mulberry32(L * 7919 + 13);
-  for (let attempt = 0; attempt < 60; attempt++) {
+function generateLevel(L, hard) {
+  let cfg = levelConfig(L, hard); const rnd = mulberry32(L * 7919 + 13 + (hard ? 500009 : 0));
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (attempt === 40 && cfg.empty === 1) cfg = { ...cfg, empty: 2 };   // খুব কঠিন হলে নিরাপদে ফেরা
     const nuts = []; for (let c = 0; c < cfg.colors; c++) for (let k = 0; k < CAP; k++) nuts.push(c);
     for (let i = nuts.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [nuts[i], nuts[j]] = [nuts[j], nuts[i]]; }
     const arr = []; for (let b = 0; b < cfg.colors; b++) arr.push(nuts.slice(b * CAP, b * CAP + CAP));
     for (let e = 0; e < cfg.empty; e++) arr.push([]);
     if (arr.some(b => b.length === CAP && b.every(c => c === b[0]))) continue;
-    const sol = solve(arr, 80000);
-    if (!sol || sol.length < Math.min(3, cfg.colors + 1)) continue;
+    if (hard) { // পাশাপাশি একই রঙ কম থাকলে বেশি ভাবতে হয়
+      let same = 0; arr.forEach(b => { for (let k = 1; k < b.length; k++) if (b[k] === b[k - 1]) same++; });
+      if (same > Math.max(1, cfg.colors * 0.35)) continue;
+    }
+    const sol = solve(arr, hard ? 60000 : 80000);
+    if (!sol || sol.length < (hard ? cfg.colors * 2 : Math.min(3, cfg.colors + 1))) continue;
     return { arr, cfg };
   }
   const arr = []; for (let c = 0; c < cfg.colors; c++) arr.push([c, c, c, (c + 1) % cfg.colors]); arr.push([], []);
-  return { arr, cfg };
+  return { arr, cfg: { ...cfg, empty: 2 } };
 }
+
+/* ---------- খেলোয়াড় ---------- */
+const PLAYERS = [
+  { name: 'ছোট খেলোয়াড়', emoji: '🧒', hard: false, tag: 'সহজ', c1: '#ffbf4a', c2: '#ff7a1a' },
+  { name: 'বড় খেলোয়াড়', emoji: '🧔', hard: true, tag: 'কঠিন', c1: '#7fa2ff', c2: '#3557e0' }
+];
+const playerLevel = p => store.get('bp_lv' + p, p === 0 ? store.get('bp_level', 1) : 1);
+const easeOutBack = t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const PRAISE = ['দারুণ!', 'সাবাশ!', 'চমৎকার!', 'অসাধারণ!', 'বাহ!'];
 
 /* ---------- খেলার অবস্থা ---------- */
 let nutId = 1;
 const G = {
   level: store.get('bp_level', 1), bolts: [], history: [], extraUsed: false, sel: -1, selT: 0,
   anims: [], particles: [], won: false, winT: 0, hint: null, msg: null, msgT: 0,
-  completeT: {}, shakeT: {}, moves: 0, mask: false
+  completeT: {}, shakeT: {}, moves: 0, mask: false,
+  mode: 'menu', player: 0, introT: 0, hintsUsed: 0, combo: 0, lastCompleteT: 0, popups: [], prog: 0, stars: 3, fwT: []
 };
 function runLen(b) { if (!b.length) return 0; const top = b[b.length - 1].c; let r = 1; while (r < b.length && b[b.length - 1 - r].c === top) r++; return r; }
 function canMove(s, t) {
@@ -262,6 +283,33 @@ const ghost = (() => {
   const r = new THREE.Mesh(ROD_PLAIN_GEO, ghostRodMat); r.position.y = BASE_H; g.add(r);
   g.visible = false; world.add(g); return g;
 })();
+// শুরুর পর্দার ঘুরন্ত নাট-বোল্ট
+const showcase = (() => {
+  const g = new THREE.Group(); const b = makeBoltGroup(); g.add(b);
+  const cols = [0, 3, 2]; const nuts = cols.map((c, k) => { const m = new THREE.Mesh(NUT_GEO, nutMats[c]); m.castShadow = m.receiveShadow = true; m.position.y = slotY(k); g.add(m); return m; });
+  const fly = new THREE.Mesh(NUT_GEO, nutMats[1]); fly.castShadow = true; g.add(fly);
+  g.userData = { nuts, fly }; g.visible = false; scene.add(g); return g;
+})();
+function fitShowcase() {
+  camera.updateMatrixWorld(); const inv = camera.matrixWorldInverse; const v = new THREE.Vector3();
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const [dx, dy, dz] of [[-BASE_R, 0, BASE_R], [BASE_R, 0, BASE_R], [BASE_R, LIFT_Y + NUT_H + 0.6, -R], [-BASE_R, LIFT_Y + NUT_H + 0.6, -R]]) {
+    v.set(dx, dy, dz).applyMatrix4(inv); minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x); minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
+  }
+  const topPx = H * 0.2, botPx = H * 0.53;
+  pxPerUnit = Math.min((botPx - topPx) / (maxY - minY), W * 0.5 / (maxX - minX));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, mid = (topPx + botPx) / 2;
+  camera.left = cx - (W / 2) / pxPerUnit; camera.right = cx + (W / 2) / pxPerUnit;
+  camera.top = cy + mid / pxPerUnit; camera.bottom = camera.top - H / pxPerUnit; camera.updateProjectionMatrix();
+}
+function updateShowcase(now) {
+  showcase.rotation.y = now * 0.0006;
+  const { fly } = showcase.userData; const t = (now % 2600) / 2600;
+  // উপরের নাট: ঘুরে নামে, আবার ঘুরে ওঠে
+  const e = t < 0.5 ? easeInOut(t * 2) : easeInOut(2 - t * 2);
+  fly.position.y = lerp(LIFT_Y + 0.3, slotY(3), e); fly.rotation.y = e * Math.PI * 2;
+  if (Math.abs(t - 0.5) < 0.008 && !G.scTick) { G.scTick = true; } if (Math.abs(t - 0.5) > 0.05) G.scTick = false;
+}
 function nutMesh(n) {
   let m = nutMeshes.get(n.id);
   if (!m) {
@@ -314,7 +362,7 @@ function fitCamera() {
   }
   const cw = maxX - minX, ch = maxY - minY;
   const availH = H - UI.top - UI.bottom;
-  pxPerUnit = Math.min(W * 0.95 / cw, availH / ch, 110);
+  pxPerUnit = Math.min(W * 0.84 / cw, availH * 0.88 / ch, 80);
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const mid = (UI.top + (H - UI.bottom)) / 2;
   camera.left = cx - (W / 2) / pxPerUnit; camera.right = cx + (W / 2) / pxPerUnit;
@@ -326,7 +374,7 @@ function fitCamera() {
 }
 const _v = new THREE.Vector3();
 function toScreen(x, y, z = 0) { _v.set(x, y, z).project(camera); return { x: (_v.x + 1) / 2 * W, y: (1 - _v.y) / 2 * H }; }
-const slotY = k => BASE_H + k * PITCH;
+function slotY(k) { return BASE_H + k * PITCH; }
 function boltScreen(i) {
   const p = boltPos[i];
   const base = toScreen(p.x, p.y, BASE_R), top = toScreen(p.x, p.y + LIFT_Y + NUT_H, 0), mid = toScreen(p.x, p.y + ROD_H * .5, 0);
@@ -339,8 +387,10 @@ function boltHit(x, y) {
 
 /* ---------- লেভেল শুরু ---------- */
 function startLevel(L) {
-  G.level = L; store.set('bp_level', L);
-  const { arr, cfg } = generateLevel(L);
+  G.mode = 'play'; world.visible = true; showcase.visible = false;
+  G.level = L; store.set('bp_lv' + G.player, L);
+  const { arr, cfg } = generateLevel(L, PLAYERS[G.player].hard);
+  G.introT = performance.now(); G.hintsUsed = 0; G.combo = 0; G.popups = []; G.prog = 0; G.newBoltT = 0;
   G.mask = cfg.mask;
   clearScene();
   G.bolts = arr.map(b => b.map((c, k) => ({ c, id: nutId++, hidden: cfg.mask && k < b.length - 1, rev: 0 })));
@@ -348,8 +398,9 @@ function startLevel(L) {
   G.won = false; G.hint = null; G.msg = null; G.completeT = {}; G.shakeT = {}; G.moves = 0;
   relayout();
   G.bolts.forEach(b => b.forEach(n => syncNutLook(n)));
-  if (L <= 2) setTimeout(autoHint, 700);
+  if (L <= 2 && !PLAYERS[G.player].hard) setTimeout(autoHint, 1300);
 }
+function goMenu() { G.mode = 'menu'; G.won = false; G.sel = -1; world.visible = false; showcase.visible = true; fitShowcase(); SFX.click(); }
 function snapshot() { return { bolts: G.bolts.map(b => b.map(n => ({ c: n.c, id: n.id, hidden: n.hidden }))), extraUsed: G.extraUsed }; }
 function restore(s) {
   G.bolts = s.bolts.map(b => b.map(n => ({ ...n, rev: 0 }))); G.extraUsed = s.extraUsed;
@@ -409,10 +460,19 @@ function afterLanding(t) {
     G.completeT[t] = performance.now(); SFX.complete();
     const p = boltPos[t]; const top = toScreen(p.x, p.y + slotY(CAP), 0); const bot = toScreen(p.x, p.y + BASE_H, 0);
     ribbons(top.x, top.y, bot.y, 70);
+    const now = performance.now();
+    G.combo = now - G.lastCompleteT < 4500 ? G.combo + 1 : 1; G.lastCompleteT = now;
+    const txt = G.combo >= 2 ? 'কম্বো x' + bn(G.combo) + '!' : PRAISE[Math.floor(Math.random() * PRAISE.length)];
+    G.popups.push({ text: txt, x: top.x, y: top.y - 30, t0: now, big: G.combo >= 2 });
   }
   if (G.bolts.every(b => b.length === 0 || isComplete(b))) {
-    G.won = true; G.winT = performance.now() + 900; store.set('bp_level', G.level + 1);
-    setTimeout(() => { SFX.win(); confetti(W * .25, H * .45, 60, 1.3); confetti(W * .75, H * .45, 60, 1.3); }, 700);
+    const now = performance.now();
+    G.won = true; G.waveT = now + 250; G.winT = now + 1900; store.set('bp_lv' + G.player, G.level + 1);
+    G.stars = Math.max(1, 3 - (G.extraUsed ? 1 : 0) - (G.hintsUsed > 0 ? 1 : 0));
+    // আতশবাজি
+    [350, 650, 950, 1250, 1550].forEach((d, i) => setTimeout(() => { if (!G.won) return;
+      fireworks(W * (0.2 + Math.random() * 0.6), H * (0.12 + Math.random() * 0.25)); play('land', 0.5, 0.45 + Math.random() * 0.2); }, d));
+    setTimeout(() => { if (G.won) SFX.win(); }, 1750);
     return;
   }
   if (!anyMove()) showMsg(G.extraUsed ? 'আর চাল নেই! ↶ চাপো বা আবার শুরু করো' : 'আটকে গেছ! আবছা বোল্টটা চাপো');
@@ -431,21 +491,30 @@ function hint() {
   const sol = solve(trueState(), 150000);
   if (!sol) { showMsg(G.extraUsed ? 'এভাবে হবে না, ↶ চেপে পেছাও' : 'এখন আবছা বোল্টটা চেপে চালু করো'); SFX.bad(); return; }
   if (!sol.length) return;
-  G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now() }; G.sel = -1; SFX.click();
+  G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now() }; G.sel = -1; G.hintsUsed++; SFX.click();
 }
-function autoHint() { if (G.level <= 2 && !G.won && !G.anims.length && G.sel < 0) { const sol = solve(trueState(), 20000); if (sol && sol.length) G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now(), auto: true }; } }
+function autoHint() { if (G.level <= 2 && !PLAYERS[G.player].hard && G.mode === 'play' && !G.won && !G.anims.length && G.sel < 0) { const sol = solve(trueState(), 20000); if (sol && sol.length) G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now(), auto: true }; } }
 
 /* ---------- প্রতি ফ্রেমে 3D অবস্থান ---------- */
+// লেভেল শুরুতে উপর থেকে লাফিয়ে নামা, জিতলে ঢেউয়ের মতো লাফ
+function boltOffY(i, now) {
+  let off = 0;
+  const t = (now - G.introT - i * 75) / 520;
+  if (t < 1) off += t <= 0 ? 7 : (1 - easeOutBack(t)) * 7;
+  if (G.won && G.waveT) { const w = (now - G.waveT - i * 90) / 380; if (w > 0 && w < 1) off += Math.sin(w * Math.PI) * 0.9; }
+  return off;
+}
 function update3D(now, dt) {
   const animByNut = new Map(G.anims.map(a => [a.nut, a]));
   const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
   const H_ = G.anims.length ? null : G.hint;
   const srcGlow = G.sel >= 0 ? G.sel : (H_ ? H_.s : -1);
-  if (ghost.visible) { const gp = boltPos[G.bolts.length]; ghost.position.set(gp.x, gp.y, 0); }
+  if (ghost.visible) { const gp = boltPos[G.bolts.length]; ghost.position.set(gp.x, gp.y + boltOffY(G.bolts.length, now), 0); }
   for (let i = 0; i < G.bolts.length; i++) {
     const p = boltPos[i], g = boltGroups[i]; if (!p || !g) continue;
     let sx = 0; const sh = G.shakeT[i]; if (sh && now - sh < 320) sx = Math.sin((now - sh) / 22) * 0.16 * (1 - (now - sh) / 320);
     g.position.x = p.x + sx;
+    const off = boltOffY(i, now); g.position.y = p.y + off;
     // নতুন বোল্ট আবছা থেকে উঠে আসে
     if (G.newBoltT && i === G.bolts.length - 1) { const u = clamp((now - G.newBoltT) / 350, 0, 1); g.scale.set(1, 0.3 + 0.7 * easeOut(u), 1); } else g.scale.set(1, 1, 1);
     const b = G.bolts[i];
@@ -476,10 +545,10 @@ function update3D(now, dt) {
         continue;
       }
       const isTop = k === b.length - 1;
-      let y = p.y + slotY(k), rot = 0, sc = 1;
+      let y = p.y + off + slotY(k), rot = 0, sc = 1;
       const lit = isTop && !G.anims.length && !G.won && !n.hidden && (i === srcGlow || g.userData.targetTop === k);
       if (i === G.sel && isTop) {
-        const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.05 * u; rot = -u * Math.PI * 2;
+        const u = easeOut(G.selT); y = lerp(y, p.y + off + LIFT_Y, u) + Math.sin(now * .006) * 0.05 * u; rot = -u * Math.PI * 2;
       } else if (lit) sc = 1 + pulse * 0.07;
       m.position.set(p.x + sx, y, 0); m.rotation.set(0, rot, 0);
       if (lit) { m.material = glowMats[n.c]; tintNut(n.c, i === G.sel ? 0.35 : pulse); }
@@ -500,7 +569,16 @@ function buildBG() {
   g.addColorStop(0, '#2b3683'); g.addColorStop(0.5, '#1a2260'); g.addColorStop(1, '#0b1034');
   b.fillStyle = g; b.fillRect(0, 0, W, H);
 }
-function drawBG() { bctx.drawImage(BG, 0, 0, W, H); }
+const bokeh = Array.from({ length: 22 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: 6 + Math.random() * 26, v: 0.00002 + Math.random() * 0.00005, p: Math.random() * 6.28, h: [210, 230, 260, 190][i % 4] }));
+function drawBG(now = 0) {
+  bctx.drawImage(BG, 0, 0, W, H);
+  for (const b of bokeh) {
+    const y = ((b.y - now * b.v) % 1 + 1) % 1 * (H + 80) - 40, x = b.x * W + Math.sin(now * 0.0004 + b.p) * 18;
+    const a = 0.06 + 0.05 * Math.sin(now * 0.001 + b.p);
+    const g = bctx.createRadialGradient(x, y, 0, x, y, b.r); g.addColorStop(0, `hsla(${b.h},90%,75%,${a})`); g.addColorStop(1, `hsla(${b.h},90%,75%,0)`);
+    bctx.fillStyle = g; bctx.fillRect(x - b.r, y - b.r, b.r * 2, b.r * 2);
+  }
+}
 
 /* ---------- কনফেটি ---------- */
 function confetti(x, y, n = 40, spread = 1) {
@@ -508,6 +586,14 @@ function confetti(x, y, n = 40, spread = 1) {
     const a = -Math.PI / 2 + (Math.random() - .5) * 2.2 * spread, v = 4 + Math.random() * 6;
     G.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.28, vr: (Math.random() - .5) * .4, c: PALETTE[Math.floor(Math.random() * 9)], s: 4 + Math.random() * 5, life: 1, star: Math.random() < .25 });
   }
+}
+// আতশবাজি
+function fireworks(x, y) {
+  const cols = ['#ff4d6d', '#ffd23a', '#4de1ff', '#8cff5a', '#ff9a3c', '#d27bff', '#ffffff'];
+  const c = cols[Math.floor(Math.random() * cols.length)], c2 = cols[Math.floor(Math.random() * cols.length)];
+  for (let i = 0; i < 70; i++) { const a = i / 70 * Math.PI * 2, v = 3 + Math.random() * 3.5;
+    G.particles.push({ kind: 'fw', x, y, px: x, py: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: .06, r: 0, vr: 0, c: i % 3 ? c : c2, s: 2.2, life: 1, decay: .013 + Math.random() * .006 }); }
+  G.particles.push({ kind: 'flash', x, y, vx: 0, vy: 0, g: 0, r: 0, vr: 0, s: 60, life: 1, decay: .08 });
 }
 // বসার সময় বেসের চারপাশে ছোট সাদা ঝিলিক
 function sparkle(x, y, r) {
@@ -525,14 +611,17 @@ function ribbons(x, topY, botY, n) {
   for (let i = 0; i < 14; i++) G.particles.push({ kind: 'spark', x: x + (Math.random() - .5) * 60, y: lerp(botY, topY, Math.random()), vx: (Math.random() - .5) * 2, vy: -1 - Math.random() * 2, g: .01, r: 0, vr: 0, s: 3 + Math.random() * 3, life: 1, decay: .02 });
 }
 function stepParticles(dt) {
-  for (const p of G.particles) { p.vy += (p.g !== undefined ? p.g : .22) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985; p.r += p.vr * dt; p.life -= (p.decay || .008) * dt; }
+  for (const p of G.particles) { p.px = p.x; p.py = p.y; p.vy += (p.g !== undefined ? p.g : .22) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985; p.r += p.vr * dt; p.life -= (p.decay || .008) * dt; }
   G.particles = G.particles.filter(p => p.life > 0 && p.y < H + 30);
 }
 function drawStar(x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); }
 function drawParticles() {
   for (const p of G.particles) {
     ctx.save(); ctx.globalAlpha = clamp(p.life * 1.5, 0, 1); ctx.translate(p.x, p.y); ctx.rotate(p.r);
-    if (p.kind === 'spark') drawStar(0, 0, p.s, '#ffffff');
+    if (p.kind === 'fw') { ctx.restore(); ctx.save(); ctx.globalAlpha = clamp(p.life * 1.4, 0, 1); ctx.strokeStyle = p.c; ctx.lineWidth = p.s; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.x - p.vx * 3, p.y - p.vy * 3); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+    else if (p.kind === 'flash') { ctx.restore(); ctx.save(); const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.s); g.addColorStop(0, `rgba(255,255,230,${.8 * p.life})`); g.addColorStop(1, 'rgba(255,255,230,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - p.s, p.y - p.s, p.s * 2, p.s * 2); }
+    else if (p.kind === 'spark') drawStar(0, 0, p.s, '#ffffff');
     else if (p.kind === 'rib') { ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.len / 2, p.s, p.len); }
     else if (p.star) drawStar(0, 0, p.s, '#ffe14d'); else { ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); }
     ctx.restore();
@@ -546,7 +635,7 @@ function buttons() {
     { id: 'undo', x: W / 2 - gap, y, r, label: 'পেছাও', on: () => undo(), off: !G.history.length },
     { id: 'hint', x: W / 2, y, r, label: 'সাহায্য', on: () => hint() },
     { id: 'add', x: W / 2 + gap, y, r, label: 'বোল্ট', on: () => addBolt(), off: G.extraUsed },
-    { id: 'sound', x: 34, y: ty, r: 22, on: () => { soundOn = !soundOn; store.set('bp_sound', soundOn); SFX.click(); } },
+    { id: 'home', x: 34, y: ty, r: 22, on: () => goMenu() },
     { id: 'restart', x: W - 34, y: ty, r: 22, on: () => restart() },
   ];
 }
@@ -555,6 +644,8 @@ function drawIcon(id, x, y, r, col) {
   if (id === 'undo') { ctx.beginPath(); ctx.arc(x + r * .05, y + r * .08, r * .42, Math.PI * 1.1, Math.PI * 2.35); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - r * .55, y - r * .32); ctx.lineTo(x - r * .36, y + r * .06); ctx.lineTo(x - r * .02, y - r * .2); ctx.stroke(); }
   if (id === 'restart') { ctx.beginPath(); ctx.arc(x, y, r * .42, -Math.PI * .35, Math.PI * 1.45); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + r * .18, y - r * .62); ctx.lineTo(x + r * .36, y - r * .3); ctx.lineTo(x + r * .02, y - r * .18); ctx.stroke(); }
   if (id === 'hint') { ctx.beginPath(); ctx.arc(x, y - r * .12, r * .34, Math.PI * .8, Math.PI * 2.2); ctx.lineTo(x + r * .16, y + r * .3); ctx.lineTo(x - r * .16, y + r * .3); ctx.closePath(); ctx.fill(); ctx.fillRect(x - r * .16, y + r * .36, r * .32, r * .1); ctx.fillRect(x - r * .12, y + r * .5, r * .24, r * .08); }
+  if (id === 'home') { ctx.beginPath(); ctx.moveTo(x - r * .5, y - r * .02); ctx.lineTo(x, y - r * .5); ctx.lineTo(x + r * .5, y - r * .02); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - r * .34, y - r * .1); ctx.lineTo(x - r * .34, y + r * .42); ctx.lineTo(x + r * .34, y + r * .42); ctx.lineTo(x + r * .34, y - r * .1); ctx.stroke(); }
   if (id === 'add') { ctx.beginPath(); ctx.moveTo(x - r * .4, y); ctx.lineTo(x + r * .4, y); ctx.moveTo(x, y - r * .4); ctx.lineTo(x, y + r * .4); ctx.stroke(); }
   if (id === 'sound') {
     ctx.beginPath(); ctx.moveTo(x - r * .5, y - r * .18); ctx.lineTo(x - r * .22, y - r * .18); ctx.lineTo(x + r * .08, y - r * .45); ctx.lineTo(x + r * .08, y + r * .45); ctx.lineTo(x - r * .22, y + r * .18); ctx.lineTo(x - r * .5, y + r * .18); ctx.closePath(); ctx.fill();
@@ -574,10 +665,28 @@ function hexButton(r, off) {
 function drawUI(now) {
   const ly = 52;
   ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('লেভেল ' + bn(G.level), W / 2, ly + 1);
-  if (G.mask) { ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#ffd84d'; ctx.fillText('★ রহস্য লেভেল ★', W / 2, ly + 30); }
+  ctx.fillText('লেভেল ' + bn(G.level), W / 2, ly - 6);
+  // অগ্রগতির দাগ
+  const total = G.bolts.reduce((a, b) => a + (b.length ? 1 : 0), 0) - 0 || 1;
+  const done = Object.keys(G.completeT).length, colors = new Set(G.bolts.flat().map(n => n.c)).size || 1;
+  G.prog = lerp(G.prog, done / colors, 0.12);
+  const bw = 150, bx = W / 2 - bw / 2, by = ly + 16;
+  ctx.fillStyle = 'rgba(255,255,255,.14)'; roundRect(bx, by, bw, 9, 4.5); ctx.fill();
+  if (G.prog > 0.01) { const gg = ctx.createLinearGradient(bx, 0, bx + bw, 0); gg.addColorStop(0, '#ffd23a'); gg.addColorStop(1, '#ff7a1a');
+    ctx.fillStyle = gg; roundRect(bx, by, Math.max(9, bw * G.prog), 9, 4.5); ctx.fill(); }
+  ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.75)';
+  ctx.fillText(PLAYERS[G.player].emoji + ' ' + PLAYERS[G.player].name + (G.mask ? '  •  ★ রহস্য' : ''), W / 2, by + 24);
+  // প্রশংসার লেখা
+  G.popups = G.popups.filter(pp => now - pp.t0 < 1300);
+  for (const pp of G.popups) {
+    const k = (now - pp.t0) / 1300, sc = easeOutBack(clamp(k * 4, 0, 1)) * (pp.big ? 1.25 : 1);
+    ctx.save(); ctx.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1; ctx.translate(pp.x, pp.y - k * 50); ctx.scale(sc, sc);
+    ctx.font = 'bold 28px sans-serif'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(30,20,80,.8)'; ctx.strokeText(pp.text, 0, 0);
+    const pg = ctx.createLinearGradient(0, -14, 0, 14); pg.addColorStop(0, '#fff7b0'); pg.addColorStop(1, pp.big ? '#ff6a3d' : '#ffc21a');
+    ctx.fillStyle = pg; ctx.fillText(pp.text, 0, 0); ctx.restore();
+  }
   for (const b of buttons()) {
-    const small = b.id === 'sound' || b.id === 'restart';
+    const small = b.id === 'home' || b.id === 'restart';
     const press = (G.press === b.id && now - G.pressT < 140) ? .88 : 1;
     ctx.save(); ctx.translate(b.x, b.y); ctx.scale(press, press);
     hexButton(b.r, b.off);
@@ -604,21 +713,79 @@ function drawHint(now) {
   ctx.font = '46px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👆', target.x + 14, yy + 34);
 }
 function drawWin(now) {
-  const a = clamp((now - G.winT) / 350, 0, 1); if (a <= 0) return;
-  ctx.fillStyle = `rgba(5,12,40,${.55 * a})`; ctx.fillRect(0, 0, W, H);
-  const s = easeOut(a), cw = Math.min(W - 50, 340), ch = 300, x = W / 2 - cw / 2, y = H / 2 - ch / 2;
+  const a = clamp((now - G.winT) / 420, 0, 1); if (a <= 0) return;
+  // কার্ড আসার পর উপর থেকে কনফেটির বৃষ্টি
+  if (a >= 1 && now - (G.rainT || 0) > 110 && G.particles.length < 260) { G.rainT = now;
+    for (let i = 0; i < 4; i++) G.particles.push({ x: Math.random() * W, y: -10, vx: (Math.random() - .5) * 1.5, vy: 1.5 + Math.random() * 2, g: .03, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: PALETTE[Math.floor(Math.random() * 9)], s: 6 + Math.random() * 5, life: 1, decay: .004 }); }
+  ctx.fillStyle = `rgba(5,10,35,${.6 * a})`; ctx.fillRect(0, 0, W, H);
+  const s = easeOutBack(a), cw = Math.min(W - 44, 340), ch = 330, x = W / 2 - cw / 2, y = H / 2 - ch / 2;
   ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(s, s); ctx.translate(-W / 2, -H / 2);
-  ctx.fillStyle = '#fff'; roundRect(x, y, cw, ch, 28); ctx.fill();
-  ctx.fillStyle = '#2166f3'; roundRect(x, y, cw, 74, 28); ctx.fill(); ctx.fillRect(x, y + 40, cw, 34);
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 32px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('অসাধারণ!', W / 2, y + 40);
-  for (let i = 0; i < 3; i++) { const d = clamp((now - G.winT - 300 - i * 220) / 300, 0, 1); const r = (i === 1 ? 34 : 28) * easeOut(d); if (r > 0) drawStar(W / 2 + (i - 1) * 76, y + 130 - (i === 1 ? 10 : 0), r, '#ffc21a'); }
-  ctx.fillStyle = '#456'; ctx.font = 'bold 18px sans-serif'; ctx.fillText('লেভেল ' + bn(G.level) + ' শেষ!', W / 2, y + 188);
-  const bx = W / 2 - 110, by = y + ch - 78; ctx.fillStyle = '#2a9e48'; roundRect(bx, by + 5, 220, 58, 29); ctx.fill();
-  ctx.fillStyle = '#3fd16a'; roundRect(bx, by, 220, 58, 29); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif'; ctx.fillText('পরের লেভেল ▶', W / 2, by + 30);
+  // আলোর রশ্মি
+  ctx.save(); ctx.translate(W / 2, y + 120); ctx.rotate(now * 0.0004);
+  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = 'rgba(255,220,120,.07)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-26, -260); ctx.lineTo(26, -260); ctx.closePath(); ctx.fill(); }
   ctx.restore();
-  G.nextBtn = { x: bx, y: by, w: 220, h: 58 };
+  const cg = ctx.createLinearGradient(0, y, 0, y + ch); cg.addColorStop(0, '#ffffff'); cg.addColorStop(1, '#e8eefc');
+  ctx.fillStyle = cg; roundRect(x, y, cw, ch, 30); ctx.fill();
+  const hg = ctx.createLinearGradient(0, y, 0, y + 80); hg.addColorStop(0, '#6f97ff'); hg.addColorStop(1, '#2f5fe6');
+  ctx.fillStyle = hg; roundRect(x, y, cw, 80, 30); ctx.fill(); ctx.fillRect(x, y + 44, cw, 36);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 32px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(G.stars === 3 ? 'অসাধারণ!' : G.stars === 2 ? 'দারুণ!' : 'শাবাশ!', W / 2, y + 42);
+  for (let i = 0; i < 3; i++) {
+    const t0 = G.winT + 350 + i * 260, d = clamp((now - t0) / 320, 0, 1);
+    if (d > 0 && !G['st' + i]) { G['st' + i] = true; if (i < G.stars) play('land', 0.8, 0.9 + i * 0.2); }
+    const big = i === 1 ? 40 : 32, cx = W / 2 + (i - 1) * 84, cy = y + 140 - (i === 1 ? 12 : 0);
+    drawStar(cx, cy, big, '#d9e0ee');
+    if (i < G.stars && d > 0) { ctx.save(); ctx.translate(cx, cy); ctx.scale(easeOutBack(d), easeOutBack(d)); ctx.rotate((1 - d) * 1.2);
+      drawStar(0, 0, big, '#ffc21a'); drawStar(-big * .12, -big * .14, big * .45, 'rgba(255,255,255,.45)'); ctx.restore(); }
+  }
+  ctx.fillStyle = '#41506e'; ctx.font = 'bold 18px sans-serif'; ctx.fillText('লেভেল ' + bn(G.level) + ' শেষ!', W / 2, y + 205);
+  ctx.fillStyle = '#7a86a0'; ctx.font = '15px sans-serif'; ctx.fillText('চাল: ' + bn(G.moves) + (G.hintsUsed ? '  •  সাহায্য: ' + bn(G.hintsUsed) : ''), W / 2, y + 232);
+  const pulse = 1 + Math.sin(now * 0.006) * 0.035;
+  const bx = W / 2 - 115, by = y + ch - 76;
+  ctx.save(); ctx.translate(W / 2, by + 29); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -(by + 29));
+  ctx.fillStyle = '#23913f'; roundRect(bx, by + 5, 230, 58, 29); ctx.fill();
+  const bg2 = ctx.createLinearGradient(0, by, 0, by + 58); bg2.addColorStop(0, '#6ee68f'); bg2.addColorStop(1, '#2fbf56');
+  ctx.fillStyle = bg2; roundRect(bx, by, 230, 58, 29); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif'; ctx.fillText('পরের লেভেল ▶', W / 2, by + 30);
+  ctx.restore(); ctx.restore();
+  G.nextBtn = { x: bx, y: by, w: 230, h: 58 };
+}
+
+/* ---------- শুরুর পর্দা ---------- */
+function menuCards() {
+  const cw = Math.min(W - 40, 380), ch = 96, x = W / 2 - cw / 2;
+  return PLAYERS.map((p, i) => ({ i, x, y: H * 0.585 + i * (ch + 18), w: cw, h: ch }));
+}
+function drawMenu(now) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // শিরোনাম
+  const ty = H * 0.1 + Math.sin(now * 0.002) * 3;
+  ctx.font = 'bold 38px sans-serif'; ctx.lineWidth = 8; ctx.strokeStyle = '#1a1f5c'; ctx.strokeText('My Nut Bolt', W / 2, ty);
+  const tg = ctx.createLinearGradient(0, ty - 20, 0, ty + 20); tg.addColorStop(0, '#fff6b0'); tg.addColorStop(1, '#ffb21a');
+  ctx.fillStyle = tg; ctx.fillText('My Nut Bolt', W / 2, ty);
+  ctx.font = 'bold 22px sans-serif'; ctx.strokeText('GAME', W / 2, ty + 34); ctx.fillStyle = '#8fd0ff'; ctx.fillText('GAME', W / 2, ty + 34);
+  for (const c of menuCards()) {
+    const p = PLAYERS[c.i], bob = Math.sin(now * 0.003 + c.i * 1.5) * 2;
+    const press = G.press === 'card' + c.i && now - G.pressT < 150 ? .95 : 1;
+    ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + bob); ctx.scale(press, press); ctx.translate(-(c.x + c.w / 2), -(c.y + c.h / 2));
+    ctx.fillStyle = 'rgba(0,0,30,.35)'; roundRect(c.x, c.y + 6, c.w, c.h, 26); ctx.fill();
+    const g = ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h); g.addColorStop(0, p.c1); g.addColorStop(1, p.c2);
+    ctx.fillStyle = g; roundRect(c.x, c.y, c.w, c.h, 26); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; roundRect(c.x + 8, c.y + 6, c.w - 16, c.h * 0.4, 20); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(c.x + 52, c.y + c.h / 2, 33, 0, 7); ctx.fill();
+    ctx.font = '40px sans-serif'; ctx.fillText(p.emoji, c.x + 52, c.y + c.h / 2 + 2);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.fillText(p.name, c.x + 98, c.y + c.h / 2 - 14);
+    ctx.font = 'bold 15px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillText('লেভেল ' + bn(playerLevel(c.i)) + '  •  ' + p.tag, c.x + 98, c.y + c.h / 2 + 15);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(c.x + c.w - 40, c.y + c.h / 2, 22, 0, 7); ctx.fill();
+    ctx.fillStyle = p.c2; ctx.beginPath(); ctx.moveTo(c.x + c.w - 46, c.y + c.h / 2 - 10); ctx.lineTo(c.x + c.w - 30, c.y + c.h / 2); ctx.lineTo(c.x + c.w - 46, c.y + c.h / 2 + 10); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  // সাউন্ড বাটন ও নিচের লেখা
+  const sb = { x: W / 2, y: H - 70, r: 24 };
+  ctx.save(); ctx.translate(sb.x, sb.y); hexButton(sb.r, false); drawIcon('sound', 0, 0, sb.r * 1.05, '#fff'); ctx.restore();
+  ctx.font = '13px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText('কোনো অ্যাড নেই  •  ইন্টারনেট লাগে না', W / 2, H - 30);
+  G.menuSound = sb;
 }
 
 /* ---------- মূল লুপ ---------- */
@@ -627,18 +794,28 @@ function frame(now) {
   const dt = clamp((now - last) / 16.67, 0, 3); last = now;
   stepAnims(now); stepParticles(dt);
   if (G.sel >= 0) G.selT = Math.min(1, G.selT + .075 * dt); else G.selT = 0;
-  drawBG();
-  update3D(now, dt);
+  drawBG(now);
+  if (G.mode === 'menu') updateShowcase(now); else update3D(now, dt);
   renderer.render(scene, camera);
   ctx.clearRect(0, 0, W, H);
-  drawHint(now); drawParticles(); drawUI(now); if (G.won) drawWin(now);
+  if (G.mode === 'menu') { drawParticles(); drawMenu(now); }
+  else { drawHint(now); drawParticles(); drawUI(now); if (G.won) drawWin(now); }
   requestAnimationFrame(frame);
 }
 
 /* ---------- ছোঁয়া ---------- */
 function onTap(x, y) {
   audio();
-  if (G.won) { const b = G.nextBtn; if (performance.now() > G.winT + 400 && b && x > b.x && x < b.x + b.w && y > b.y - 10 && y < b.y + b.h + 10) { SFX.click(); startLevel(G.level + 1); } return; }
+  if (G.mode === 'menu') {
+    if (G.menuSound && Math.hypot(x - G.menuSound.x, y - G.menuSound.y) < 34) { soundOn = !soundOn; store.set('bp_sound', soundOn); SFX.click(); return; }
+    for (const c of menuCards()) if (x > c.x && x < c.x + c.w && y > c.y && y < c.y + c.h) {
+      G.press = 'card' + c.i; G.pressT = performance.now(); SFX.click();
+      setTimeout(() => { G.player = c.i; startLevel(playerLevel(c.i)); }, 160); return;
+    }
+    return;
+  }
+  if (G.intro && performance.now() - G.introT < 600) return;
+  if (G.won) { const b = G.nextBtn; if (performance.now() > G.winT + 400 && b && x > b.x && x < b.x + b.w && y > b.y - 10 && y < b.y + b.h + 10) { SFX.click(); ['st0','st1','st2'].forEach(k => G[k] = false); startLevel(G.level + 1); } return; }
   for (const b of buttons()) if (Math.hypot(x - b.x, y - b.y) < b.r + 14) { G.press = b.id; G.pressT = performance.now(); b.on(); return; }
   if (G.anims.length) return;
   const i = boltHit(x, y);
@@ -662,16 +839,16 @@ function resize() {
   for (const c of [bgCv, uiCv]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
   bctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   renderer.setPixelRatio(DPR); renderer.setSize(W, H, false);
-  buildBG(); if (G.bolts.length) relayout();
+  buildBG(); if (G.mode === 'menu') fitShowcase(); else if (G.bolts.length) relayout();
 }
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (AC) { document.hidden ? AC.suspend() : AC.resume(); } });
 
 /* ---------- টেস্টের হুক ---------- */
 window.BP = {
-  G, startLevel, solve, trueState, onTap, canMove, hint,
+  G, startLevel, solve, trueState, onTap, canMove, hint, goMenu, setPlayer: p => { G.player = p; },
   boltPoint: i => { const b = boltScreen(i); return { x: b.x, y: b.mid }; },
   busy: () => G.anims.length > 0
 };
 
-resize(); startLevel(G.level); requestAnimationFrame(frame);
+world.visible = false; showcase.visible = true; resize(); requestAnimationFrame(frame);
