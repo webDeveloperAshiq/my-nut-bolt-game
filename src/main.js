@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const CAP = 4;
-const PALETTE = ['#e8262b', '#1f63f2', '#2fbf3a', '#ffbe0f', '#9437d6', '#ff7310', '#ff5fa6', '#9aa4b0', '#14c3ea', '#f4f2ec'];
+const PALETTE = ['#d92128', '#2449d8', '#1f9a3c', '#f2b320', '#7a3dcc', '#f26418', '#e9468e', '#8d96a2', '#1aa8d8', '#ece9e1'];
 const HIDDEN_COLOR = '#3e302a';
 
 /* ---------- ক্যানভাস (৩ স্তর: পেছনের দৃশ্য, 3D, বাটন) ---------- */
@@ -132,123 +132,121 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.45;
+scene.environmentIntensity = 0.3;
 
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-const TILT = THREE.MathUtils.degToRad(27);
+const TILT = THREE.MathUtils.degToRad(36);
 camera.position.set(0, Math.sin(TILT) * 60, Math.cos(TILT) * 60);
 camera.lookAt(0, 0, 0);
 
-scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a3360, 0.45));
-const sun = new THREE.DirectionalLight(0xffffff, 2.3);
-sun.position.set(-8, 22, 14); sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
+scene.add(new THREE.HemisphereLight(0xeef2ff, 0x2a3060, 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(-14, 16, 12); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 5;
 scene.add(sun); scene.add(sun.target);
-const rim = new THREE.DirectionalLight(0x9fc4ff, 0.6); rim.position.set(10, 6, -10); scene.add(rim);
+const fill = new THREE.DirectionalLight(0xb8c8ff, 0.35); fill.position.set(12, 6, 8); scene.add(fill);
 
 /* মাপ (3D একক) */
-const R = 1.0;             // নাটের ব্যাসার্ধ
-const NUT_H = 0.6;         // নাটের উচ্চতা
-const PITCH = NUT_H + 0.035;
-const ROD_R = 0.3;
-const BASE_H = 0.32;
-const ROD_H = CAP * PITCH + 0.95;
-const COL_W = 2.75;
-const LIFT_Y = BASE_H + ROD_H + 0.75; // বোল্টের উপরে তোলা নাটের উচ্চতা
-const ROW_H = LIFT_Y + NUT_H + 1.35;
+const R = 1.0;              // নাটের ব্যাসার্ধ (কোণা পর্যন্ত)
+const NUT_H = 0.74;         // মোটা নাট
+const PITCH = NUT_H + 0.004;
+const ROD_R = 0.42;
+const BASE_R = 1.22, BASE_H = 0.4;
+const ROD_H = CAP * PITCH + 0.55;
+const COL_W = 2.7;
+const LIFT_Y = BASE_H + ROD_H + 0.22;   // তোলা নাট দণ্ডের ঠিক উপরে ভাসে
+const ROW_H = LIFT_Y + NUT_H + 0.9;
 
-/* জ্যামিতি */
+/* রঙ ও উপাদান */
+const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35 }));
+const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }));
+const baseCol = PALETTE.map(c => new THREE.Color(c)), lightCol = PALETTE.map(c => new THREE.Color(c).offsetHSL(0, 0.04, 0.1));
+function tintNut(c, t) { glowMats[c].color.copy(baseCol[c]).lerp(lightCol[c], t); }
+const hiddenMat = new THREE.MeshPhysicalMaterial({ color: HIDDEN_COLOR, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 });
+const stripeTex = (() => {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 8, 64); x.fillStyle = '#b9c0ca'; x.fillRect(0, 40, 8, 14); x.fillStyle = '#d9dee5'; x.fillRect(0, 34, 8, 6);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const rodMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.45, metalness: 0.05, map: stripeTex });
+const baseMat = new THREE.MeshStandardMaterial({ color: 0xc3d3e8, roughness: 0.45 });
+const BASE_C = new THREE.Color(0xc3d3e8), BASE_HI = new THREE.Color(0xeef5ff);
+const baseHiMat = new THREE.MeshStandardMaterial({ color: 0xc3d3e8, roughness: 0.45 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0xf6f7f9, roughness: 0.35 });
+const ghostRodMat = new THREE.MeshStandardMaterial({ color: 0x8e9ab8, roughness: 0.5, transparent: true, opacity: 0.42, depthWrite: false });
+const ghostBaseMat = new THREE.MeshStandardMaterial({ color: 0x7d89aa, roughness: 0.5, transparent: true, opacity: 0.38, depthWrite: false });
+
+/* জ্যামিতি: আসল নাটের মতো কোণা সামনে, উপর-নিচের কিনারা ঢালু */
 function makeNutGeo() {
-  const shape = new THREE.Shape();
-  const rr = R - 0.07;
-  for (let a = 0; a < 6; a++) { const an = a * Math.PI / 3; const x = rr * Math.cos(an), y = rr * Math.sin(an); a ? shape.lineTo(x, y) : shape.moveTo(x, y); }
+  const shape = new THREE.Shape(); const rr = R - 0.1;
+  for (let a = 0; a < 6; a++) { const an = Math.PI / 6 + a * Math.PI / 3; const x = rr * Math.cos(an), y = rr * Math.sin(an); a ? shape.lineTo(x, y) : shape.moveTo(x, y); }
   shape.closePath();
-  const hole = new THREE.Path(); hole.absarc(0, 0, ROD_R + 0.06, 0, Math.PI * 2, true); shape.holes.push(hole);
-  const bev = 0.075;
-  const g = new THREE.ExtrudeGeometry(shape, { depth: NUT_H - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: 0.07, bevelSegments: 4, curveSegments: 28 });
-  g.rotateX(-Math.PI / 2); g.translate(0, bev, 0);
-  g.computeVertexNormals();
+  const hole = new THREE.Path(); hole.absarc(0, 0, ROD_R + 0.04, 0, Math.PI * 2, true); shape.holes.push(hole);
+  const bev = 0.12;
+  const g = new THREE.ExtrudeGeometry(shape, { depth: NUT_H - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: 0.1, bevelSegments: 3, curveSegments: 32 });
+  g.rotateX(-Math.PI / 2); g.translate(0, bev, 0); g.computeVertexNormals();
   return g;
 }
 const NUT_GEO = makeNutGeo();
-const nutMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }));
-const glowMats = PALETTE.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }));
-const baseCol = PALETTE.map(c => new THREE.Color(c)), lightCol = PALETTE.map(c => new THREE.Color(c).offsetHSL(0, 0.06, 0.11));
-function tintNut(c, t) { glowMats[c].color.copy(baseCol[c]).lerp(lightCol[c], t); }
-const haloTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
-  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,250,210,1)'); g.addColorStop(0.35, 'rgba(255,235,140,.55)'); g.addColorStop(1, 'rgba(255,220,100,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-})();
-const RING_GEO = new THREE.TorusGeometry(1.22, 0.075, 12, 64); RING_GEO.rotateX(Math.PI / 2);
-const hiddenMat = new THREE.MeshPhysicalMaterial({ color: HIDDEN_COLOR, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
+// খাঁজকাটা দণ্ড (০ থেকে ROD_H)
+function makeRodGeo() {
+  const pts = [new THREE.Vector2(0, 0)]; const step = 0.085;
+  for (let y = 0; y < ROD_H - 0.12; y += step) { pts.push(new THREE.Vector2(ROD_R, y)); pts.push(new THREE.Vector2(ROD_R - 0.03, y + step * 0.5)); }
+  pts.push(new THREE.Vector2(ROD_R, ROD_H - 0.1)); pts.push(new THREE.Vector2(ROD_R - 0.03, ROD_H - 0.02)); pts.push(new THREE.Vector2(ROD_R - 0.1, ROD_H)); pts.push(new THREE.Vector2(0, ROD_H));
+  const g = new THREE.LatheGeometry(pts, 40);
+  // খাঁজের দাগ: উচ্চতা অনুযায়ী UV
+  const pos = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setY(i, pos.getY(i) / 0.13);
+  uv.needsUpdate = true; return g;
+}
+const ROD_GEO = makeRodGeo();
+const ROD_PLAIN_GEO = new THREE.CylinderGeometry(ROD_R, ROD_R, ROD_H, 32); ROD_PLAIN_GEO.translate(0, ROD_H / 2, 0);
+const BASE_GEO = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(BASE_R - 0.04, 0), new THREE.Vector2(BASE_R, 0.05),
+  new THREE.Vector2(BASE_R, BASE_H - 0.06), new THREE.Vector2(BASE_R - 0.05, BASE_H), new THREE.Vector2(0, BASE_H)], 56);
+const CAP_GEO = (() => { const g = new THREE.CylinderGeometry(ROD_R + 0.06, ROD_R + 0.1, 0.16, 32); g.translate(0, 0.08, 0); return g; })();
+const GLOW_GEO = new THREE.CylinderGeometry(R * 1.08, R * 1.08, 1, 40, 1, true); GLOW_GEO.translate(0, 0.5, 0);
 
 const qTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
-  x.font = 'bold 110px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = 'bold 104px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.lineWidth = 10; x.strokeStyle = 'rgba(0,0,0,.35)'; x.strokeText('?', 64, 70); x.fillStyle = '#fff'; x.fillText('?', 64, 68);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 const qMat = new THREE.SpriteMaterial({ map: qTex, depthTest: true, transparent: true });
 
-function makeThreadGeo() {
-  const turns = (ROD_H - 0.25) / 0.17, pts = [];
-  const steps = Math.round(turns * 24);
-  for (let i = 0; i <= steps; i++) { const t = i / steps, a = t * turns * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * ROD_R, BASE_H + 0.05 + t * (ROD_H - 0.3), Math.sin(a) * ROD_R)); }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), steps, 0.045, 6, false);
-}
-const ROD_GEO = new THREE.CylinderGeometry(ROD_R - 0.02, ROD_R - 0.02, ROD_H, 28); ROD_GEO.translate(0, BASE_H + ROD_H / 2, 0);
-const ROD_TOP_GEO = new THREE.SphereGeometry(ROD_R - 0.02, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2); ROD_TOP_GEO.translate(0, BASE_H + ROD_H, 0);
-const THREAD_GEO = makeThreadGeo();
-const BASE_GEO = (() => {
-  const p = [new THREE.Vector2(0, 0), new THREE.Vector2(1.08, 0), new THREE.Vector2(1.16, 0.06), new THREE.Vector2(1.18, BASE_H * .55),
-  new THREE.Vector2(1.14, BASE_H - 0.03), new THREE.Vector2(1.08, BASE_H), new THREE.Vector2(0, BASE_H)];
-  return new THREE.LatheGeometry(p, 48);
-})();
-const CAP_GEO = new THREE.SphereGeometry(0.42, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
-const rodMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f8, roughness: 0.22, metalness: 0.35 });
-const threadMat = new THREE.MeshStandardMaterial({ color: 0xd9dee4, roughness: 0.3, metalness: 0.4 });
-const baseMat = new THREE.MeshPhysicalMaterial({ color: 0xb9d3ef, roughness: 0.3, clearcoat: 0.6 });
-const BASE_C = new THREE.Color(0xb9d3ef), BASE_HI = new THREE.Color(0xeef6ff);
-const baseHiMat = new THREE.MeshPhysicalMaterial({ color: 0xb9d3ef, roughness: 0.3, clearcoat: 0.6 });
-const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.3 });
-
-const boltGroups = [];   // প্রতিটি বোল্টের 3D গ্রুপ
-const nutMeshes = new Map(); // nut.id -> mesh
+const boltGroups = [];
+const nutMeshes = new Map();
 const world = new THREE.Group(); scene.add(world);
 
 function makeBoltGroup() {
   const g = new THREE.Group();
   const base = new THREE.Mesh(BASE_GEO, baseMat); base.receiveShadow = true; base.castShadow = true; g.add(base);
-  const rod = new THREE.Mesh(ROD_GEO, rodMat); rod.castShadow = true; rod.receiveShadow = true; g.add(rod);
-  const top = new THREE.Mesh(ROD_TOP_GEO, rodMat); g.add(top);
-  const th = new THREE.Mesh(THREAD_GEO, threadMat); th.castShadow = true; g.add(th);
+  const rodG = new THREE.Group(); rodG.position.y = BASE_H; g.add(rodG);
+  const rod = new THREE.Mesh(ROD_GEO, rodMat); rod.castShadow = true; rod.receiveShadow = true; rodG.add(rod);
   const cap = new THREE.Mesh(CAP_GEO, capMat); cap.visible = false; cap.castShadow = true; g.add(cap);
-  const glow = new THREE.PointLight(0xffe38a, 0, 4.5); glow.position.set(0, BASE_H + CAP * PITCH * .6, 1.4); g.add(glow);
-  const ring = new THREE.Mesh(RING_GEO, new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-  ring.position.y = BASE_H + 0.02; ring.visible = false; g.add(ring);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
-  halo.scale.set(3.2, 3.2, 1); halo.visible = false; halo.renderOrder = -1; g.add(halo);
-  g.userData = { cap, glow, ring, halo };
+  const glowM = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const glow = new THREE.Mesh(GLOW_GEO, glowM); glow.visible = false; glow.position.y = BASE_H; g.add(glow);
+  g.userData = { base, rodG, cap, glow };
   return g;
 }
+const ghost = (() => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(BASE_GEO, ghostBaseMat));
+  const r = new THREE.Mesh(ROD_PLAIN_GEO, ghostRodMat); r.position.y = BASE_H; g.add(r);
+  g.visible = false; world.add(g); return g;
+})();
 function nutMesh(n) {
   let m = nutMeshes.get(n.id);
   if (!m) {
     m = new THREE.Mesh(NUT_GEO, n.hidden ? hiddenMat : nutMats[n.c]);
     m.castShadow = true; m.receiveShadow = true;
-    const q = new THREE.Sprite(qMat); q.scale.set(0.78, 0.78, 1); q.position.set(0, NUT_H * 0.5, R * 1.05); q.visible = !!n.hidden; m.add(q);
-    m.userData.q = q; m.rotation.y = 0;
+    const q = new THREE.Sprite(qMat); q.scale.set(0.7, 0.7, 1); q.position.set(0, NUT_H * 0.5, R * 0.98); q.visible = !!n.hidden; m.add(q);
+    m.userData.q = q;
     world.add(m); nutMeshes.set(n.id, m);
   }
   return m;
 }
-function syncNutLook(n) {
-  const m = nutMesh(n);
-  m.material = n.hidden ? hiddenMat : nutMats[n.c];
-  m.userData.q.visible = !!n.hidden;
-}
+function syncNutLook(n) { const m = nutMesh(n); m.material = n.hidden ? hiddenMat : nutMats[n.c]; m.userData.q.visible = !!n.hidden; }
 function clearScene() {
   for (const m of nutMeshes.values()) world.remove(m);
   nutMeshes.clear();
@@ -258,10 +256,11 @@ function clearScene() {
 
 /* ---------- বিন্যাস ---------- */
 const UI = { top: 100, bottom: 140 };
-const boltPos = []; // {x,y} 3D
+const boltPos = []; // বোল্টের অবস্থান (শেষেরটা আবছা অতিরিক্ত বোল্ট হতে পারে)
 let pxPerUnit = 40;
+const slotCount = () => G.bolts.length + (G.extraUsed ? 0 : 1);
 function relayout() {
-  const n = G.bolts.length;
+  const n = slotCount();
   let perRow = n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n === 9 ? 3 : n <= 12 ? 4 : 5;
   const rows = Math.ceil(n / perRow);
   boltPos.length = 0;
@@ -269,44 +268,45 @@ function relayout() {
     const cnt = Math.min(perRow, n - r * perRow);
     for (let k = 0; k < cnt; k++) boltPos.push({ x: (k - (cnt - 1) / 2) * COL_W, y: ((rows - 1) / 2 - r) * ROW_H - LIFT_Y * .45 });
   }
-  while (boltGroups.length < n) { const g = makeBoltGroup(); world.add(g); boltGroups.push(g); }
-  while (boltGroups.length > n) world.remove(boltGroups.pop());
+  const nb = G.bolts.length;
+  while (boltGroups.length < nb) { const g = makeBoltGroup(); world.add(g); boltGroups.push(g); }
+  while (boltGroups.length > nb) world.remove(boltGroups.pop());
   boltGroups.forEach((g, i) => g.position.set(boltPos[i].x, boltPos[i].y, 0));
-  fitCamera(perRow, rows);
+  ghost.visible = !G.extraUsed; if (ghost.visible) ghost.position.set(boltPos[nb].x, boltPos[nb].y, 0);
+  fitCamera();
 }
-function fitCamera(perRow, rows) {
-  UI.top = 96; UI.bottom = Math.max(132, H * 0.16);
+function fitCamera() {
+  UI.top = 100; UI.bottom = Math.max(140, H * 0.17);
   camera.updateMatrixWorld();
   const inv = camera.matrixWorldInverse;
   let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
   const v = new THREE.Vector3();
-  for (const p of boltPos) for (const [dx, dy, dz] of [[-1.45, 0, 1.45], [1.45, 0, 1.45], [-1.45, 0, -1.45], [1.45, LIFT_Y + NUT_H + 0.6, 0], [-1.45, LIFT_Y + NUT_H + 0.6, 0]]) {
+  for (const p of boltPos) for (const [dx, dy, dz] of [[-BASE_R, 0, BASE_R], [BASE_R, 0, BASE_R], [-BASE_R, 0, -BASE_R], [BASE_R, LIFT_Y + NUT_H + 0.2, -R], [-BASE_R, LIFT_Y + NUT_H + 0.2, -R]]) {
     v.set(p.x + dx, p.y + dy, dz).applyMatrix4(inv);
     minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x); minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
   }
   const cw = maxX - minX, ch = maxY - minY;
   const availH = H - UI.top - UI.bottom;
-  pxPerUnit = Math.min(W * 0.96 / cw, availH / ch, 105);
+  pxPerUnit = Math.min(W * 0.95 / cw, availH / ch, 110);
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const mid = (UI.top + (H - UI.bottom)) / 2;
   camera.left = cx - (W / 2) / pxPerUnit; camera.right = cx + (W / 2) / pxPerUnit;
   camera.top = cy + mid / pxPerUnit; camera.bottom = camera.top - H / pxPerUnit;
   camera.updateProjectionMatrix();
-  // ছায়ার এলাকা দৃশ্যের মাপে
   const span = Math.max(cw, ch) * 0.75 + 4;
-  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 80 });
+  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 90 });
   sun.shadow.camera.updateProjectionMatrix();
 }
 const _v = new THREE.Vector3();
 function toScreen(x, y, z = 0) { _v.set(x, y, z).project(camera); return { x: (_v.x + 1) / 2 * W, y: (1 - _v.y) / 2 * H }; }
-const slotY = k => BASE_H + k * PITCH;   // নাটের তলার উচ্চতা (বোল্টের সাপেক্ষে)
+const slotY = k => BASE_H + k * PITCH;
 function boltScreen(i) {
   const p = boltPos[i];
-  const base = toScreen(p.x, p.y, 1.4), top = toScreen(p.x, p.y + LIFT_Y + NUT_H, 0), mid = toScreen(p.x, p.y + ROD_H * .5, 0);
+  const base = toScreen(p.x, p.y, BASE_R), top = toScreen(p.x, p.y + LIFT_Y + NUT_H, 0), mid = toScreen(p.x, p.y + ROD_H * .5, 0);
   return { x: base.x, bottom: base.y, top: top.y, mid: mid.y, halfW: COL_W * pxPerUnit * 0.5 };
 }
 function boltHit(x, y) {
-  for (let i = 0; i < boltPos.length; i++) { const b = boltScreen(i); if (Math.abs(x - b.x) < b.halfW && y > b.top - 20 && y < b.bottom + 22) return i; }
+  for (let i = 0; i < boltPos.length; i++) { const b = boltScreen(i); if (Math.abs(x - b.x) < b.halfW && y > b.top - 24 && y < b.bottom + 24) return i; }
   return -1;
 }
 
@@ -328,10 +328,11 @@ function restore(s) {
   G.bolts = s.bolts.map(b => b.map(n => ({ ...n, rev: 0 }))); G.extraUsed = s.extraUsed;
   G.anims = []; G.sel = -1; G.hint = null; relayout();
   G.bolts.forEach(b => b.forEach(n => syncNutLook(n)));
-  const t = performance.now(), c = {}; G.bolts.forEach((b, i) => { if (isComplete(b)) c[i] = G.completeT[i] || t - 2000; }); G.completeT = c;
+  const t = performance.now(), c = {}; G.bolts.forEach((b, i) => { if (isComplete(b)) c[i] = G.completeT[i] || t - 3000; }); G.completeT = c;
 }
 
 /* ---------- চাল ---------- */
+const T_UP = 230, T_HOP = 210, T_DOWN = 300; // মিলিসেকেন্ড: প্যাঁচ খোলা, লাফ, প্যাঁচ লাগানো
 function doMove(s, t) {
   G.history.push(snapshot());
   const a = G.bolts[s], b = G.bolts[t];
@@ -341,31 +342,36 @@ function doMove(s, t) {
   moved.forEach((nut, idx) => {
     const fromK = a.length + (m - 1 - idx), toK = b.length + idx;
     nut.hidden = false; syncNutLook(nut); b.push(nut);
-    G.anims.push({ nut, s, t, fromK, toK, t0: now + idx * 120, dur: 560, lifted: wasLifted && idx === 0, landed: false, idx, trail: [] });
+    const lifted = wasLifted && idx === 0;
+    G.anims.push({ nut, s, t, fromK, toK, t0: now + idx * 170, lifted, dur: (lifted ? 0 : T_UP) + T_HOP + T_DOWN, landed: false, idx });
   });
   if (a.length && a[a.length - 1].hidden) { const n = a[a.length - 1]; n.hidden = false; n.rev = 1; syncNutLook(n); }
   G.sel = -1; G.hint = null; G.msg = null; G.moves++;
   delete G.completeT[s];
 }
-// 3D পথ: খুলে ওঠা → বাঁকা পথে ওড়া → প্যাঁচ খেয়ে বসা
+// প্যাঁচ খুলে ওঠা → ছোট লাফ → ঘুরে ঘুরে প্যাঁচ লাগিয়ে নামা
 function animState(an, now) {
-  const k = clamp((now - an.t0) / an.dur, 0, 1);
+  const t = now - an.t0, up = an.lifted ? 0 : T_UP;
   const sp = boltPos[an.s], tp = boltPos[an.t];
   const sy0 = sp.y + slotY(an.fromK), ly0 = sp.y + LIFT_Y, ly1 = tp.y + LIFT_Y, ty = tp.y + slotY(an.toK);
-  const k1 = an.lifted ? 0 : .22, k2 = .66;
-  if (k < k1) { const u = easeOut(k / k1); return { x: sp.x, y: lerp(sy0, ly0, u), z: 0, rot: -u * Math.PI * 1.2, k }; }
-  if (k < k2) {
-    const u = easeInOut((k - k1) / (k2 - k1)); const peak = Math.max(ly0, ly1) + 1.4;
-    return { x: lerp(sp.x, tp.x, u), y: (1 - u) * (1 - u) * ly0 + 2 * (1 - u) * u * peak + u * u * ly1, z: Math.sin(u * Math.PI) * 1.2, rot: 0, tilt: Math.sin(u * Math.PI) * 0.35 * Math.sign(tp.x - sp.x || 1), k };
+  const k = clamp(t / an.dur, 0, 1);
+  if (t < up) { const u = easeOut(t / up); return { x: sp.x, y: lerp(sy0, ly0, u), rot: -u * Math.PI * 2, k }; }
+  if (t < up + T_HOP) {
+    const u = easeInOut((t - up) / T_HOP); const peak = Math.max(ly0, ly1) + 0.7;
+    return { x: lerp(sp.x, tp.x, u), y: (1 - u) * (1 - u) * ly0 + 2 * (1 - u) * u * peak + u * u * ly1, rot: 0, k };
   }
-  const u = (k - k2) / (1 - k2); const e = u < .85 ? easeInOut(u / .85) : 1 + Math.sin((u - .85) / .15 * Math.PI) * 0.04;
-  return { x: tp.x, y: lerp(ly1, ty, e), z: 0, rot: u * Math.PI * 2.2, k };
+  const u = clamp((t - up - T_HOP) / T_DOWN, 0, 1);
+  const e = u * u * (3 - 2 * u);
+  return { x: tp.x, y: lerp(ly1, ty, e), rot: e * Math.PI * 2, k, down: u };
 }
 function stepAnims(now) {
   for (const an of G.anims) {
     if (now < an.t0 || an.landed) continue;
     const st = animState(an, now);
-    if (st.k >= 1) { an.landed = true; SFX.land(an.idx); }
+    if (st.k >= 1) {
+      an.landed = true; SFX.land(an.idx);
+      const p = boltPos[an.t]; const sp = toScreen(p.x, p.y + slotY(an.toK) + 0.1, 0); sparkle(sp.x, sp.y, R * pxPerUnit);
+    }
   }
   if (G.anims.length && G.anims.every(a => a.landed)) { const t = G.anims[0].t; G.anims = []; afterLanding(t); }
 }
@@ -373,14 +379,15 @@ function afterLanding(t) {
   const b = G.bolts[t];
   if (isComplete(b) && !G.completeT[t]) {
     G.completeT[t] = performance.now(); SFX.complete();
-    const p = toScreen(boltPos[t].x, boltPos[t].y + slotY(CAP), 0); confetti(p.x, p.y, 34, .8);
+    const p = boltPos[t]; const top = toScreen(p.x, p.y + slotY(CAP), 0); const bot = toScreen(p.x, p.y + BASE_H, 0);
+    ribbons(top.x, top.y, bot.y, 70);
   }
   if (G.bolts.every(b => b.length === 0 || isComplete(b))) {
-    G.won = true; G.winT = performance.now() + 750; store.set('bp_level', G.level + 1);
-    setTimeout(() => { SFX.win(); confetti(W * .25, H * .45, 60, 1.3); confetti(W * .75, H * .45, 60, 1.3); }, 550);
+    G.won = true; G.winT = performance.now() + 900; store.set('bp_level', G.level + 1);
+    setTimeout(() => { SFX.win(); confetti(W * .25, H * .45, 60, 1.3); confetti(W * .75, H * .45, 60, 1.3); }, 700);
     return;
   }
-  if (!anyMove()) showMsg(G.extraUsed ? 'আর চাল নেই! ↶ চাপো বা আবার শুরু করো' : 'আটকে গেছ! নিচের ＋ চেপে নতুন বোল্ট নাও');
+  if (!anyMove()) showMsg(G.extraUsed ? 'আর চাল নেই! ↶ চাপো বা আবার শুরু করো' : 'আটকে গেছ! আবছা বোল্টটা চাপো');
   else if (G.level <= 2) setTimeout(autoHint, 350);
 }
 function showMsg(text) { G.msg = text; G.msgT = performance.now(); }
@@ -389,108 +396,83 @@ function restart() { if (G.anims.length) return; startLevel(G.level); SFX.click(
 function addBolt() {
   if (G.extraUsed || G.won || G.anims.length) return SFX.bad();
   G.history.push(snapshot()); G.bolts.push([]); G.extraUsed = true; G.msg = null; relayout(); SFX.complete();
+  G.newBoltT = performance.now();
 }
 function hint() {
   if (G.anims.length || G.won) return;
   const sol = solve(trueState(), 150000);
-  if (!sol) { showMsg(G.extraUsed ? 'এভাবে হবে না, ↶ চেপে পেছাও' : 'এখন ＋ চেপে একটা নতুন বোল্ট নাও'); SFX.bad(); return; }
+  if (!sol) { showMsg(G.extraUsed ? 'এভাবে হবে না, ↶ চেপে পেছাও' : 'এখন আবছা বোল্টটা চেপে চালু করো'); SFX.bad(); return; }
   if (!sol.length) return;
   G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now() }; G.sel = -1; SFX.click();
 }
 function autoHint() { if (G.level <= 2 && !G.won && !G.anims.length && G.sel < 0) { const sol = solve(trueState(), 20000); if (sol && sol.length) G.hint = { s: sol[0][0], t: sol[0][1], t0: performance.now(), auto: true }; } }
 
-/* ---------- প্রতি ফ্রেমে 3D অবস্থান ঠিক করা ---------- */
+/* ---------- প্রতি ফ্রেমে 3D অবস্থান ---------- */
 function update3D(now, dt) {
   const animByNut = new Map(G.anims.map(a => [a.nut, a]));
   const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
   const H_ = G.anims.length ? null : G.hint;
   const srcGlow = G.sel >= 0 ? G.sel : (H_ ? H_.s : -1);
+  if (ghost.visible) { const gp = boltPos[G.bolts.length]; ghost.position.set(gp.x, gp.y, 0); }
   for (let i = 0; i < G.bolts.length; i++) {
     const p = boltPos[i], g = boltGroups[i]; if (!p || !g) continue;
-    let sx = 0; const sh = G.shakeT[i]; if (sh && now - sh < 320) sx = Math.sin((now - sh) / 22) * 0.18 * (1 - (now - sh) / 320);
+    let sx = 0; const sh = G.shakeT[i]; if (sh && now - sh < 320) sx = Math.sin((now - sh) / 22) * 0.16 * (1 - (now - sh) / 320);
     g.position.x = p.x + sx;
+    // নতুন বোল্ট আবছা থেকে উঠে আসে
+    if (G.newBoltT && i === G.bolts.length - 1) { const u = clamp((now - G.newBoltT) / 350, 0, 1); g.scale.set(1, 0.3 + 0.7 * easeOut(u), 1); } else g.scale.set(1, 1, 1);
     const b = G.bolts[i];
     const ct = G.completeT[i];
-    const cap = g.userData.cap, glow = g.userData.glow;
+    const { cap, glow, rodG, base } = g.userData;
     if (ct !== undefined && b.length) {
-      const ck = easeOut(clamp((now - ct) / 350, 0, 1));
-      cap.visible = true; cap.position.set(0, slotY(b.length) + (1 - ck) * 1.2 - 0.02, 0);
-      const gk = clamp((now - ct) / 300, 0, 1); glow.intensity = (2.2 + Math.sin(now * .004) * .6) * gk;
-    } else { cap.visible = false; glow.intensity = 0; }
-    // লক্ষ্য বোল্ট (শুধু সাহায্য চাইলে): উপরের নাট বা খালি বেস হালকা-গাঢ় হবে
-    g.userData.ring.visible = false; g.userData.halo.visible = false;
+      // পূর্ণ: দণ্ড নিচে নেমে যায়, ঢাকনা বসে, সোনালি আলো মিলিয়ে যায়
+      const e = now - ct, ck = easeOut(clamp(e / 380, 0, 1));
+      const stackTop = slotY(b.length) - BASE_H;
+      rodG.scale.y = lerp(1, (stackTop - 0.05) / ROD_H, ck);
+      cap.visible = true; cap.position.set(0, slotY(b.length) - 0.06 + (1 - ck) * 0.8, 0);
+      const gk = e < 900 ? Math.sin(clamp(e / 900, 0, 1) * Math.PI) : 0;
+      glow.visible = gk > 0.01; glow.material.opacity = 0.55 * gk; glow.scale.set(1 + gk * 0.06, CAP * PITCH + 0.2, 1 + gk * 0.06);
+    } else { cap.visible = false; glow.visible = false; rodG.scale.y = 1; }
+    // সাহায্য: খালি লক্ষ্য বোল্টের বেস হালকা-গাঢ়
     const isTarget = !G.anims.length && !G.won && H_ && H_.t === i;
     g.userData.targetTop = isTarget && b.length ? b.length - 1 : -1;
-    const baseMesh = g.children[0];
-    if (isTarget && !b.length) { if (baseMesh.material === baseMat) baseMesh.material = baseHiMat; baseHiMat.color.copy(BASE_C).lerp(BASE_HI, pulse); }
-    else if (baseMesh.material !== baseMat) baseMesh.material = baseMat;
+    if (isTarget && !b.length) { if (base.material === baseMat) base.material = baseHiMat; baseHiMat.color.copy(BASE_C).lerp(BASE_HI, pulse); }
+    else if (base.material !== baseMat) base.material = baseMat;
     for (let k = 0; k < b.length; k++) {
       const n = b[k]; const m = nutMesh(n);
       const an = animByNut.get(n);
       if (an) {
-        if (now < an.t0) { m.position.set(p.x, p.y + slotY(an.fromK), 0); m.rotation.set(0, m.rotation.y, 0); continue; }
+        m.scale.setScalar(1); if (!n.hidden) m.material = nutMats[n.c];
+        if (now < an.t0) { m.position.set(p.x, p.y + slotY(an.fromK), 0); m.rotation.set(0, 0, 0); continue; }
         const st = animState(an, now);
-        m.position.set(st.x, st.y, st.z); m.rotation.set(0, st.rot, st.tilt ? -st.tilt : 0);
+        m.position.set(st.x, st.y, 0); m.rotation.set(0, st.rot, 0);
         continue;
       }
       const isTop = k === b.length - 1;
       let y = p.y + slotY(k), rot = 0, sc = 1;
       const lit = isTop && !G.anims.length && !G.won && !n.hidden && (i === srcGlow || g.userData.targetTop === k);
       if (i === G.sel && isTop) {
-        const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.06 * u; rot = -u * Math.PI * 1.2;
-        sc = 1 + Math.sin(Math.min(1, G.selT) * Math.PI) * 0.14 + 0.05 * u;   // তোলার সময় পপ
-      } else if (lit) {
-        sc = 1 + pulse * 0.08;                                                 // সাহায্য: একটু বড়-ছোট হবে
-      }
+        const u = easeOut(G.selT); y = lerp(y, p.y + LIFT_Y, u) + Math.sin(now * .006) * 0.05 * u; rot = -u * Math.PI * 2;
+      } else if (lit) sc = 1 + pulse * 0.07;
       m.position.set(p.x + sx, y, 0); m.rotation.set(0, rot, 0);
-      if (lit) { m.material = glowMats[n.c]; tintNut(n.c, i === G.sel ? 0.3 : pulse); }
+      if (lit) { m.material = glowMats[n.c]; tintNut(n.c, i === G.sel ? 0.35 : pulse); }
       else if (!n.hidden) m.material = nutMats[n.c];
-      if (n.rev > 0) { n.rev = Math.max(0, n.rev - .03 * dt); sc *= 1 + Math.sin(n.rev * Math.PI) * 0.12; }
+      if (n.rev > 0) { n.rev = Math.max(0, n.rev - .03 * dt); sc *= 1 + Math.sin(n.rev * Math.PI) * 0.1; }
       m.scale.setScalar(sc);
     }
   }
 }
 
-/* ---------- পেছনের দৃশ্য ---------- */
-let BG = null; const stars = [];
+/* ---------- পেছনের দৃশ্য: সাদামাটা গাঢ় নীল ---------- */
+let BG = null;
 function buildBG() {
   BG = document.createElement('canvas'); BG.width = W * DPR; BG.height = H * DPR;
   const b = BG.getContext('2d'); b.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const g = b.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#071240'); g.addColorStop(.45, '#13368a'); g.addColorStop(.8, '#3a7cc8'); g.addColorStop(1, '#5aa0dc');
+  b.fillStyle = '#0e1540'; b.fillRect(0, 0, W, H);
+  const g = b.createRadialGradient(W / 2, H * 0.45, 10, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+  g.addColorStop(0, '#2b3683'); g.addColorStop(0.5, '#1a2260'); g.addColorStop(1, '#0b1034');
   b.fillStyle = g; b.fillRect(0, 0, W, H);
-  const r = mulberry32(42); stars.length = 0;
-  for (let i = 0; i < 110; i++) stars.push({ x: r() * W, y: r() * H * .62, s: r() * 1.6 + .4, p: r() * 6.28 });
-  const mr = Math.min(W, H) * .045;
-  b.save(); b.shadowColor = 'rgba(255,250,220,.8)'; b.shadowBlur = 30; b.fillStyle = '#fff8dc'; b.beginPath(); b.arc(W * .82, H * .1, mr, 0, 7); b.fill(); b.restore();
-  b.fillStyle = '#10307f'; b.beginPath(); b.arc(W * .82 + mr * .45, H * .1 - mr * .28, mr * .88, 0, 7); b.fill();
-  [[.78, '#3d78b8', .06], [.84, '#2b5d98', .08], [.9, '#1c4278', .05]].forEach(([base, col, amp], li) => {
-    b.fillStyle = col; b.beginPath(); b.moveTo(0, H);
-    for (let x = 0; x <= W; x += W / 14) b.lineTo(x, H * base - Math.abs(Math.sin(x * .011 + li * 2.1)) * H * amp - r() * H * .015);
-    b.lineTo(W, H); b.fill();
-  });
-  b.fillStyle = '#0f2a52';
-  for (let i = 0; i < 26; i++) {
-    const x = r() * W, h = H * (.04 + r() * .06), base = H * (.93 + r() * .05), w = h * .42;
-    b.fillRect(x - 1.5, base - h * .15, 3, h * .2);
-    for (let k = 0; k < 3; k++) { const yy = base - h * .15 - k * h * .27; b.beginPath(); b.moveTo(x - w * (1 - k * .22), yy); b.lineTo(x, yy - h * .45); b.lineTo(x + w * (1 - k * .22), yy); b.fill(); }
-  }
-  b.fillStyle = '#0b2142'; b.fillRect(0, H * .975, W, H * .03);
 }
-let shoot = { t: -1 };
-function drawBG(t) {
-  bctx.drawImage(BG, 0, 0, W, H);
-  for (const s of stars) { bctx.globalAlpha = .45 + .55 * Math.abs(Math.sin(t * .0012 + s.p)); bctx.fillStyle = '#fff'; bctx.fillRect(s.x, s.y, s.s, s.s); }
-  bctx.globalAlpha = 1;
-  if (shoot.t < 0 && Math.random() < .004) shoot = { t, x: Math.random() * W * .6 + W * .3, y: Math.random() * H * .2 };
-  if (shoot.t >= 0) {
-    const k = (t - shoot.t) / 900; if (k > 1) shoot.t = -1; else {
-      const x = shoot.x - k * W * .35, y = shoot.y + k * W * .18; const gr = bctx.createLinearGradient(x, y, x + 60, y - 31);
-      gr.addColorStop(0, 'rgba(255,255,255,' + (1 - k) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      bctx.strokeStyle = gr; bctx.lineWidth = 2; bctx.beginPath(); bctx.moveTo(x, y); bctx.lineTo(x + 60, y - 31); bctx.stroke();
-    }
-  }
-}
+function drawBG() { bctx.drawImage(BG, 0, 0, W, H); }
 
 /* ---------- কনফেটি ---------- */
 function confetti(x, y, n = 40, spread = 1) {
@@ -499,22 +481,39 @@ function confetti(x, y, n = 40, spread = 1) {
     G.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.28, vr: (Math.random() - .5) * .4, c: PALETTE[Math.floor(Math.random() * 9)], s: 4 + Math.random() * 5, life: 1, star: Math.random() < .25 });
   }
 }
+// বসার সময় বেসের চারপাশে ছোট সাদা ঝিলিক
+function sparkle(x, y, r) {
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + Math.random() * .3, v = 1.6 + Math.random() * 1.4;
+    G.particles.push({ kind: 'spark', x: x + Math.cos(a) * r * .9, y: y + Math.sin(a) * r * .35, vx: Math.cos(a) * v, vy: Math.sin(a) * v * .35 - .4, g: .02, r: 0, vr: 0, s: 2.5 + Math.random() * 2.5, life: 1, decay: .045 }); }
+}
+// বোল্ট পূর্ণ হলে রঙিন ফিতার ফোয়ারা
+function ribbons(x, topY, botY, n) {
+  const cols = ['#ff3b6b', '#ffd23a', '#3be0ff', '#7cff4a', '#ff8a1e', '#c56bff', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    const y = lerp(botY, topY, Math.random());
+    G.particles.push({ kind: 'rib', x: x + (Math.random() - .5) * 46, y, vx: (Math.random() - .5) * 2.2, vy: -(3 + Math.random() * 5.5), g: .16,
+      r: (Math.random() - .5) * .35, vr: (Math.random() - .5) * .12, c: cols[i % cols.length], s: 3 + Math.random() * 3, len: 10 + Math.random() * 16, life: 1, decay: .012 + Math.random() * .008, star: false });
+  }
+  for (let i = 0; i < 14; i++) G.particles.push({ kind: 'spark', x: x + (Math.random() - .5) * 60, y: lerp(botY, topY, Math.random()), vx: (Math.random() - .5) * 2, vy: -1 - Math.random() * 2, g: .01, r: 0, vr: 0, s: 3 + Math.random() * 3, life: 1, decay: .02 });
+}
 function stepParticles(dt) {
-  for (const p of G.particles) { p.vy += .22 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985; p.r += p.vr * dt; p.life -= .008 * dt; }
+  for (const p of G.particles) { p.vy += (p.g !== undefined ? p.g : .22) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985; p.r += p.vr * dt; p.life -= (p.decay || .008) * dt; }
   G.particles = G.particles.filter(p => p.life > 0 && p.y < H + 30);
 }
 function drawStar(x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); }
 function drawParticles() {
   for (const p of G.particles) {
     ctx.save(); ctx.globalAlpha = clamp(p.life * 1.5, 0, 1); ctx.translate(p.x, p.y); ctx.rotate(p.r);
-    if (p.star) drawStar(0, 0, p.s, '#ffe14d'); else { ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); }
+    if (p.kind === 'spark') drawStar(0, 0, p.s, '#ffffff');
+    else if (p.kind === 'rib') { ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.len / 2, p.s, p.len); }
+    else if (p.star) drawStar(0, 0, p.s, '#ffe14d'); else { ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); }
     ctx.restore();
   }
 }
 
 /* ---------- বাটন ও লেখা ---------- */
 function buttons() {
-  const r = Math.min(38, W * .095), y = H - UI.bottom / 2 - 6, gap = Math.min(W * .27, 130), ty = 52;
+  const r = Math.min(36, W * .09), y = H - UI.bottom / 2 - 8, gap = Math.min(W * .25, 120), ty = 52;
   return [
     { id: 'undo', x: W / 2 - gap, y, r, label: 'পেছাও', on: () => undo(), off: !G.history.length },
     { id: 'hint', x: W / 2, y, r, label: 'সাহায্য', on: () => hint() },
@@ -536,35 +535,35 @@ function drawIcon(id, x, y, r, col) {
   }
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function hexPath(x, y, r) { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; const px = x + r * Math.cos(a), py = y + r * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); }
+function hexButton(r, off) {
+  ctx.globalAlpha = off ? .45 : 1;
+  ctx.fillStyle = '#1d3aa8'; hexPath(0, r * .12, r); ctx.fill();
+  const g = ctx.createLinearGradient(0, -r, 0, r); g.addColorStop(0, '#6f97ff'); g.addColorStop(1, '#2f5fe6');
+  ctx.fillStyle = g; hexPath(0, 0, r); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.ellipse(0, -r * .42, r * .55, r * .2, 0, 0, 7); ctx.fill();
+}
 function drawUI(now) {
   const ly = 52;
-  ctx.fillStyle = 'rgba(255,255,255,.16)'; roundRect(W / 2 - 78, ly - 24, 156, 48, 24); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText('লেভেল ' + bn(G.level), W / 2, ly + 1);
-  if (G.mask) { ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#ffe14d'; ctx.fillText('★ রহস্য লেভেল ★', W / 2, ly + 38); }
+  if (G.mask) { ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#ffd84d'; ctx.fillText('★ রহস্য লেভেল ★', W / 2, ly + 30); }
   for (const b of buttons()) {
     const small = b.id === 'sound' || b.id === 'restart';
-    const press = (G.press === b.id && now - G.pressT < 140) ? .9 : 1;
+    const press = (G.press === b.id && now - G.pressT < 140) ? .88 : 1;
     ctx.save(); ctx.translate(b.x, b.y); ctx.scale(press, press);
-    if (small) { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 7); ctx.fill(); drawIcon(b.id, 0, 0, b.r * 1.15, '#fff'); }
-    else {
-      const col = b.id === 'undo' ? '#ff9f1a' : b.id === 'hint' ? '#ffd21a' : '#3fd16a';
-      ctx.globalAlpha = b.off ? .4 : 1;
-      ctx.fillStyle = shade(col, -.35); ctx.beginPath(); ctx.arc(0, 4, b.r, 0, 7); ctx.fill();
-      const g = ctx.createLinearGradient(0, -b.r, 0, b.r); g.addColorStop(0, shade(col, .3)); g.addColorStop(1, col);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-b.r * .25, -b.r * .45, b.r * .4, b.r * .2, -.4, 0, 7); ctx.fill();
-      drawIcon(b.id, 0, 0, b.r, '#fff');
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.fillText(b.label, 0, b.r + 18);
-      if (b.id === 'add' && !G.extraUsed) { ctx.fillStyle = '#e8363a'; ctx.beginPath(); ctx.arc(b.r * .72, -b.r * .72, 11, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(bn(1), b.r * .72, -b.r * .72 + 1); }
-    }
+    hexButton(b.r, b.off);
+    drawIcon(b.id, 0, 0, small ? b.r * 1.05 : b.r * .95, '#fff');
+    ctx.globalAlpha = b.off ? .45 : 1;
+    if (!small) { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = 'bold 14px sans-serif'; ctx.fillText(b.label, 0, b.r + 18); }
+    if (b.id === 'add' && !G.extraUsed) { ctx.fillStyle = '#2bc653'; ctx.beginPath(); ctx.arc(b.r * .72, -b.r * .72, 11, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(bn(1), b.r * .72, -b.r * .72 + 1); }
     ctx.restore();
   }
   ctx.globalAlpha = 1;
   if (G.msg) {
     const a = clamp((now - G.msgT) / 200, 0, 1); ctx.globalAlpha = a; ctx.font = 'bold 17px sans-serif';
-    const tw = Math.min(W - 30, ctx.measureText(G.msg).width + 40), y = H - UI.bottom - 26;
-    ctx.fillStyle = 'rgba(10,20,60,.85)'; roundRect(W / 2 - tw / 2, y - 22, tw, 44, 22); ctx.fill();
+    const tw = Math.min(W - 30, ctx.measureText(G.msg).width + 40), y = H - UI.bottom - 22;
+    ctx.fillStyle = 'rgba(8,14,50,.88)'; roundRect(W / 2 - tw / 2, y - 22, tw, 44, 22); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.fillText(G.msg, W / 2, y + 1); ctx.globalAlpha = 1;
   }
 }
@@ -599,8 +598,8 @@ let last = performance.now();
 function frame(now) {
   const dt = clamp((now - last) / 16.67, 0, 3); last = now;
   stepAnims(now); stepParticles(dt);
-  if (G.sel >= 0) G.selT = Math.min(1, G.selT + .16 * dt); else G.selT = 0;
-  drawBG(now);
+  if (G.sel >= 0) G.selT = Math.min(1, G.selT + .075 * dt); else G.selT = 0;
+  drawBG();
   update3D(now, dt);
   renderer.render(scene, camera);
   ctx.clearRect(0, 0, W, H);
@@ -616,6 +615,7 @@ function onTap(x, y) {
   if (G.anims.length) return;
   const i = boltHit(x, y);
   if (i < 0) { if (G.sel >= 0) { G.sel = -1; SFX.drop(); } return; }
+  if (i === G.bolts.length) { addBolt(); G.sel = -1; return; }   // আবছা বোল্ট চাপলে চালু
   const b = G.bolts[i];
   if (G.sel < 0) {
     if (b.length && !isComplete(b)) { G.sel = i; G.selT = 0; SFX.lift(); if (G.hint && !G.hint.auto) G.hint = null; }
